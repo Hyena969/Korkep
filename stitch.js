@@ -53,12 +53,15 @@ function half(L) {
   }
   return { w, h, d };
 }
-async function prepare(shot, idx) {
+/* a lencse tengelye nem pont a kép közepén megy át. A Galaxy A54 széles lencséjénél két valódi sorozatból mérve 0,23%-kal balra és 0,42%-kal lejjebb van;
+   enélkül minden magassági szög fél fokkal, a távolságok 3%-kal csúsznának */
+const axis = (fRel, asp) => fRel > .49 && fRel < .57 && Math.abs(asp-4/3) < .02 ? [-.0023, .0042] : [0, 0];
+async function prepare(shot, idx, fRel) {
   const bmp = shot.bitmap || await createImageBitmap(shot.blob);
   const FW = bmp.width, FH = bmp.height, sc = 640/Math.max(FW, FH);
   const w = Math.round(FW*sc/8)*8, h = Math.round(FH*sc/8)*8;
   const cv = makeCanvas(w, h), cx = cv.getContext('2d', { willReadFrequently: true });
-  cx.imageSmoothingQuality = 'high'; cx.drawImage(bmp, 0, 0, w, h);
+  cx.imageSmoothingQuality = 'high'; const pp = axis(fRel||0, FH/FW); cx.drawImage(bmp, 0, 0, w, h); if (pp[0] || pp[1]) cx.drawImage(bmp, -pp[0]*w, -pp[1]*h, w, h);
   const px = cx.getImageData(0, 0, w, h).data, g = new Float32Array(w*h);
   for (let i = 0; i < g.length; i++) g[i] = .299*px[4*i]+.587*px[4*i+1]+.114*px[4*i+2];
   const L0 = { w, h, d: g }, L1 = half(L0), L2 = half(L1);
@@ -68,7 +71,7 @@ async function prepare(shot, idx) {
   sx.imageSmoothingQuality = 'high'; sx.drawImage(cv, 0, 0, sw, sh);
   const small = sx.getImageData(0, 0, sw, sh);
   if (!shot.bitmap) bmp.close();
-  return { idx, FW, FH, w, h, L: [L0, L1, L2], small, Rs: shot.R.slice(), R: shot.R.slice(), brk: !!shot.brk };
+  return { idx, FW, FH, w, h, pp, L: [L0, L1, L2], small, Rs: shot.R.slice(), R: shot.R.slice(), brk: !!shot.brk };
 }
 function corners(im, max) {              // Shi–Tomasi sarokpontok, cellánként a legjobb
   const { w, h, d } = im.L[0], n = w*h;
@@ -395,11 +398,11 @@ float geo(out vec2 uv){
   vec2 s = 1.-abs(2.*uv-1.); return s.x*s.y;
 }`;
 const FS_MAX = GEO+`out vec4 o; void main(){ vec2 uv; float w = geo(uv); if (w<=0.) discard; o = vec4(sqrt(w)); }`;
-const FS_HI = GEO+`uniform sampler2D img, low, mx; uniform vec3 gain; out vec4 o;
+const FS_HI = GEO+`uniform sampler2D img, low, mx; uniform vec3 gain; uniform vec2 pp; out vec4 o;
 void main(){ vec2 uv; float w = geo(uv); if (w<=0.) discard;
   float m = texture(mx, t).r, s = sqrt(w)/max(m, .004), h = smoothstep(.93, 1., s)+1e-4*s;
   if (s<.9) discard;
-  vec3 c = (texture(img, uv).rgb - texture(low, uv).rgb)*gain; o = vec4(c*h, h); }`;
+  vec3 c = (texture(img, uv+pp).rgb - texture(low, uv).rgb)*gain; o = vec4(c*h, h); }`;
 const FS_LOW = GEO+`uniform sampler2D low; uniform vec3 gain; out vec4 o;
 void main(){ vec2 uv; float w = geo(uv); if (w<=0.) discard; w = w*w+1e-5; o = vec4(texture(low, uv).rgb*gain*w, w); }`;
 const FS_OUT = `#version 300 es
@@ -498,7 +501,7 @@ async function render(ims, shots, f, disp, gn, OW, prog) {
     gl.blendEquation(gl.FUNC_ADD); gl.bindFramebuffer(gl.FRAMEBUFFER, hi.b); gl.clear(gl.COLOR_BUFFER_BIT);
     for (const i of use) {
       const b = await get(i); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, iT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, b);
-      geoU(P.hi, i, reg); gl.uniform1i(P.hi.u('img'), 4); bind(1, lT[i], 'low', P.hi); bind(2, mx.t, 'mx', P.hi); gl.uniform3f(P.hi.u('gain'), ...gn[i]);
+      geoU(P.hi, i, reg); gl.uniform1i(P.hi.u('img'), 4); gl.uniform2f(P.hi.u('pp'), ...ims[i].pp); bind(1, lT[i], 'low', P.hi); bind(2, mx.t, 'mx', P.hi); gl.uniform3f(P.hi.u('gain'), ...gn[i]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(P.out.p);
@@ -522,7 +525,7 @@ async function scaled(c, w, q) {
 /* ---------- a teljes folyamat ---------- */
 async function stitch(job, prog) {
   const t0 = Date.now(), { shots } = job, N = shots.length, ims = [];
-  for (let i = 0; i < N; i++) { const im = await prepare(shots[i], i); im.pts = corners(im, 420); ims.push(im); prog('keres', (i+1)/N); }
+  for (let i = 0; i < N; i++) { const im = await prepare(shots[i], i, job.fRel); im.pts = corners(im, 420); ims.push(im); prog('keres', (i+1)/N); }
   const w = ims[0].w; let f = job.fRel*w;
   const near = []; for (let i = 1; i < N; i++) if (overlap(ims[i-1], ims[i], f) > .15) near.push([i-1, i]);
   near.sort((a, b) => Math.min(ims[b[0]].pts.length, ims[b[1]].pts.length)-Math.min(ims[a[0]].pts.length, ims[a[1]].pts.length));
@@ -545,6 +548,8 @@ async function stitch(job, prog) {
         const own = L.filter(l => (l.i === i && set[l.j].hold) || (l.j === i && set[l.i].hold)).reduce((n, l) => n+l.m.length, 0); if (own >= 40) continue;
         if (im.dn === undefined) { im.dn = dense(im, opt.ring, f); if (im.dn) info.dense.push([im.idx, own, +im.dn.v.toFixed(3), ...im.dn.q.map(v => +v.toFixed(2))]); }
         if (im.dn && im.dn.L) for (const l of im.dn.L) L.push({ i: set.indexOf(l.g), j: i, raw: [], m: l.m, q: .1 }); }
+      // két mennyezeti (vagy padló-) kép közös részén gyakran közeli tárgy van (lámpa, ventilátor), ami elhúzná őket: a körhöz kötött képeknél ez alig számít
+      if (opt.ring) { const tied = set.map((im, i) => im.hold || L.some(l => (l.i === i && set[l.j].hold) || (l.j === i && set[l.i].hold))); for (const l of L) if (!set[l.i].hold && !set[l.j].hold) l.q = tied[l.i] && tied[l.j] ? .02 : .1; }
       f = bundle(set, L, f, { ...opt, sf: opt.sf || (r ? .2 : .08) });
     }
     return L;
