@@ -43,8 +43,10 @@ function solve(r) {
   const warn = none.slice(), left = tape.slice();
   for (let k = 0; k < n; k++) { let w = -1, m = 0, c = Infinity; left.forEach((t, i) => { if (!t) return; const q = adjust(r, left.map((v, j) => j === i ? 0 : v), cut), d = sides(q.X)[i]-t; if (Math.abs(d) > Math.max(15, t*.05) && q.cost < c) { c = q.cost; m = d; w = i; } }); if (w < 0) break; warn[w] = m; left[w] = 0; }
   const heights = C.map((c, i) => c.floor ? null : r.cam+Math.hypot(...X[i])*Math.tan(c.pitch*D));
-  return { X, photo: ph, len: L, tape, warn, angles: angles(X), area: area(X)/1e4, per: L.reduce((a, b) => a+b, 0), heights, open: (r.open||[]).map(o => opening(X, o)).filter(Boolean) };
+  return { X, photo: ph, len: L, tape, warn, angles: angles(X), box: boxes(r, L), area: (area(X)-boxes(r, L).reduce((q, b) => q+b.w*b.d, 0))/1e4, per: L.reduce((a, b) => a+b, 0), heights, open: (r.open||[]).map(o => opening(X, o)).filter(Boolean) };
 }
+/* kiálló rész (kémény, pillér): a fal bal sarkától mért távolság, szélesség, mélység – mind szalagból, a fal hosszát nem változtatja */
+function boxes(r, L) { return (r.box||[]).filter(b => b.wall >= 0 && b.w > 0 && b.d > 0).map(b => { const l = L[b.wall], w = Math.min(b.w, l); return { ...b, w, left: Math.max(0, Math.min(l-w, b.left)) }; }); }
 function hitWall(X, yaw) {               // melyik falat éri el egy vízszintes irány, és hol
   const d = rad(yaw); let best = null; X.forEach((a, i) => { const b = X[(i+1)%X.length], e = [b[0]-a[0], b[1]-a[1]], k = d[0]*e[1]-d[1]*e[0]; if (Math.abs(k) < 1e-9) return; const t = (a[0]*e[1]-a[1]*e[0])/k, u = (a[0]*d[1]-a[1]*d[0])/k; if (t > 1 && u > -.02 && u < 1.02 && (!best || t < best.t)) best = { i, t, u: Math.max(0, Math.min(1, u)), p: [d[0]*t, d[1]*t] }; }); return best;
 }
@@ -65,6 +67,9 @@ function svg(r, s, opt) {
   const wall = i => { const a = P[i], b = P[(i+1)%n], l = len(a, b)||1, d = [(b[0]-a[0])/l, (b[1]-a[1])/l]; return { a, b, l, d, n: [d[1]*sg, -d[0]*sg] }; };   // n: kifelé mutat
   o.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${f1(W)} ${f1(H)}" font-family="system-ui,-apple-system,Segoe UI,Roboto,DejaVu Sans,sans-serif" fill="${ink}"><rect width="100%" height="100%" fill="#fff"/>`);
   o.push(`<polygon points="${pts}" fill="none" stroke="${ink}" stroke-width="${2*T}" stroke-linejoin="miter"/><polygon points="${pts}" fill="#f3f7f2"/>`);
+  for (const b of s.box) { const w = wall(b.wall), at = (u, k) => [w.a[0]+w.d[0]*u-w.n[0]*k, w.a[1]+w.d[1]*u-w.n[1]*k], q = [at(b.left, -2), at(b.left+b.w, -2), at(b.left+b.w, b.d), at(b.left, b.d)], c = at(b.left+b.w/2, b.d/2), t = at(b.left+b.w/2, b.d+16+12*Math.abs(w.n[0]));
+    o.push(`<polygon points="${q.map(p => p.map(f1).join()).join(' ')}" fill="${ink}"/>`); if (b.type === 'chimney') o.push(`<circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="${f1(Math.min(b.w, b.d)*.26)}" fill="#fff"/>`);
+    o.push(`<text x="${f1(t[0])}" y="${f1(t[1]+5)}" text-anchor="middle" font-size="15" font-weight="700">${Math.round(b.w)}×${Math.round(b.d)}</text>`); }
   for (const p of s.open) { const w = wall(p.wall), A = [w.a[0]+w.d[0]*w.l*p.u, w.a[1]+w.d[1]*w.l*p.u], B = [w.a[0]+w.d[0]*w.l*p.v, w.a[1]+w.d[1]*w.l*p.v], N = w.n, at = (p, k) => `${f1(p[0]+N[0]*k)},${f1(p[1]+N[1]*k)}`;
     o.push(`<polygon points="${at(A, -1)} ${at(B, -1)} ${at(B, T+1)} ${at(A, T+1)}" fill="#fff"/>`);
     if (p.type === 'window') o.push(`<path d="M${at(A, 0)}L${at(B, 0)}M${at(A, T/2)}L${at(B, T/2)}M${at(A, T)}L${at(B, T)}M${at(A, 0)}L${at(A, T)}M${at(B, 0)}L${at(B, T)}" stroke="#2b7fa3" stroke-width="2.5" fill="none"/>`);
@@ -72,7 +77,7 @@ function svg(r, s, opt) {
     const C0 = [(A[0]+B[0])/2, (A[1]+B[1])/2], z = p.type === 'door' ? 24 : 22; o.push(`<text x="${f1(C0[0]-N[0]*z)}" y="${f1(C0[1]-N[1]*z+6)}" text-anchor="middle" font-size="17" ${p.tape ? 'font-weight="700"' : 'fill="#a33203"'}>${p.tape ? '' : '≈ '}${Math.round(p.w)}</text>`); }
   for (let i = 0; i < n; i++) { const w = wall(i), M = [(w.a[0]+w.b[0])/2, (w.a[1]+w.b[1])/2], t = s.tape[i] > 0, lab = (t ? '' : '≈ ')+Math.round(s.len[i])+' cm', short = w.l < 95, off = T+(short ? 34 : 26); let g = Math.atan2(w.d[1], w.d[0])/D; if (g > 90.5) g -= 180; if (g < -89.5) g += 180;
     const p = [M[0]+w.n[0]*off, M[1]+w.n[1]*off]; o.push(short ? `<text x="${f1(p[0])}" y="${f1(p[1]+6)}" text-anchor="middle" font-size="19" font-weight="${t ? 700 : 500}">${lab}</text>` : `<text transform="translate(${f1(p[0])} ${f1(p[1])}) rotate(${f1(g)})" y="7" text-anchor="middle" font-size="22" font-weight="${t ? 700 : 500}" ${t ? '' : 'fill="#a33203"'}>${lab}</text>`); }
-  if (opt.letters) for (let i = 0; i < n; i++) { const w = wall(i), M = [(w.a[0]+w.b[0])/2-w.n[0]*(w.l < 95 ? 20 : 60), (w.a[1]+w.b[1])/2-w.n[1]*(w.l < 95 ? 20 : 60)]; o.push(`<circle cx="${f1(M[0])}" cy="${f1(M[1])}" r="15" fill="${ink}"/><text x="${f1(M[0])}" y="${f1(M[1]+7)}" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">${String.fromCharCode(65+i)}</text>`); }
+  if (opt.letters) for (let i = 0; i < n; i++) { const w = wall(i), x = s.box.find(b => b.wall === i && Math.abs(b.left+b.w/2-w.l/2) < b.w/2+32), z = w.l < 95 ? 20 : x ? x.d+62 : 60, M = [(w.a[0]+w.b[0])/2-w.n[0]*z, (w.a[1]+w.b[1])/2-w.n[1]*z]; o.push(`<circle cx="${f1(M[0])}" cy="${f1(M[1])}" r="15" fill="${ink}"/><text x="${f1(M[0])}" y="${f1(M[1]+7)}" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">${String.fromCharCode(65+i)}</text>`); }
   if (!opt.bare) P.forEach((p, i) => { const A = wall((i+n-1)%n), B = wall(i), u = [cx-p[0], cy-p[1]], l = Math.hypot(...u)||1; let q = [p[0]+u[0]/l*34, p[1]+u[1]/l*34], c = '';
     if (B.l < 95 && A.l >= 95) { q = [p[0]-A.d[0]*46-A.n[0]*(24+13*Math.abs(A.n[0])), p[1]-A.d[1]*46-A.n[1]*24]; c = '≈ '; } else if (A.l < 95 && B.l >= 95) { q = [p[0]+B.d[0]*46-B.n[0]*(24+13*Math.abs(B.n[0])), p[1]+B.d[1]*46-B.n[1]*24]; c = '≈ '; }
     o.push(`<text x="${f1(q[0])}" y="${f1(q[1]+6)}" text-anchor="middle" font-size="16" fill="#56675d">${c}${Math.round(s.angles[i])}°</text>`); });
