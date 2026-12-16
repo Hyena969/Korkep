@@ -18,11 +18,11 @@ async function delPoint(p) { for (const s of await shotsOf(p.id)) await DB.del('
 /* ---------- képernyők ---------- */
 let urls = []; const url = b => { const u = URL.createObjectURL(b); urls.push(u); return u; };
 let route = { s: 'home' }, viewer = null;
-const screens = ['home', 'tour', 'cap', 'work', 'view'], show = id => screens.forEach(s => $('#'+s).hidden = s !== id);
+const screens = ['home', 'tour', 'cap', 'work', 'view', 'plan'], show = id => screens.forEach(s => $('#'+s).hidden = s !== id);
 async function go(r, replace) { history[replace ? 'replaceState' : 'pushState'](r, ''); await render(r); }
 async function render(r) {
   route = r||{ s: 'home' }; if (viewer) { viewer.destroy(); viewer = null; } const old = urls; urls = []; setTimeout(() => old.forEach(u => URL.revokeObjectURL(u)), 500);
-  if (route.s === 'tour') return drawTour(route.t); if (route.s === 'view') return drawView(route); return drawHome();
+  if (route.s === 'tour') return drawTour(route.t); if (route.s === 'view') return drawView(route); if (route.s === 'plan') return drawPlan(route); return drawHome();
 }
 addEventListener('popstate', async e => {
   if (C) { history.pushState({ s: 'cap' }, ''); leaveCap(); return; }
@@ -57,10 +57,11 @@ async function drawTour(id) {
   $('#tmenu').onclick = () => tourMenu(t, done);
 }
 async function pointMenu(t, p) {
-  const sh = await shotsOf(p.id), r = await ask(p.name, '', [...(p.pano ? [['jpg', '360°-os kép mentése (JPG)']] : []), ...(sh.length > 2 ? [['again', 'Összerakás újra a nyers képekből'], ['zip', `Nyers képek mentése (${sh.length} kép, ZIP)`]] : []), ...(p.pano && sh.length ? [['free', 'Nyers képek törlése (helyet szabadít fel)']] : []), ['del', 'Állópont törlése', 'bad'], ['', 'Mégse']]);
+  const sh = await shotsOf(p.id), r = await ask(p.name, '', [...(p.pano ? [['plan', p.room ? 'Alaprajz és méretek' : 'Méretek felvétele, alaprajz', 'main'], ['jpg', '360°-os kép mentése (JPG)']] : []), ...(sh.length > 2 ? [['again', 'Összerakás újra a nyers képekből'], ['zip', `Nyers képek mentése (${sh.length} kép, ZIP)`]] : []), ...(p.pano && sh.length ? [['free', 'Nyers képek törlése (helyet szabadít fel)']] : []), ['del', 'Állópont törlése', 'bad'], ['', 'Mégse']]);
+  if (r.v === 'plan') measure(t.id, p);
   if (r.v === 'jpg') save(p.pano, `${fname(t.name)} - ${fname(p.name)} 360.jpg`);
   if (r.v === 'again') { await process(t, p); go({ s: 'tour', t: t.id }, true); }
-  if (r.v === 'zip') save(await zip([...sh.map(s => [`${String(s.n).padStart(2, '0')}.jpg`, s.blob]), ['meta.json', new Blob([JSON.stringify({ fRel: p.fRel, info: p.info, ua: navigator.userAgent, shots: sh.map(s => ({ file: `${String(s.n).padStart(2, '0')}.jpg`, R: s.R, tgt: s.tgt, brk: s.brk })) })])]]), `${fname(p.name)} nyers.zip`);
+  if (r.v === 'zip') save(await zip([...sh.map(s => [`${String(s.n).padStart(2, '0')}.jpg`, s.blob]), ['meta.json', new Blob([JSON.stringify({ app: 2, camKey: p.camKey, room: p.room, yaw0: p.yaw0, fRel: p.fRel, info: p.info, ua: navigator.userAgent, shots: sh.map(s => ({ file: `${String(s.n).padStart(2, '0')}.jpg`, R: s.R, tgt: s.tgt, brk: s.brk })) })])]]), `${fname(p.name)} nyers.zip`);
   if (r.v === 'free') { for (const s of sh) await DB.del('shots', s.key); toast('A nyers képek törölve, a kész körkép megmaradt.'); }
   if (r.v === 'del' && (await ask('Törlöd ezt az állópontot?', `<p>${esc(p.name)} és a képei végleg törlődnek.</p>`, [['y', 'Törlés', 'bad'], ['', 'Megtartom']])).v === 'y') { await delPoint(p); drawTour(t.id); }
 }
@@ -110,7 +111,7 @@ async function shareTour(t, ps) {        // önálló, internet nélkül is megn
 /* ---------- nézőke ---------- */
 { const s = document.createElement('style'); s.textContent = PanoViewer.css; document.head.append(s); }
 async function drawView(r) {
-  const t = await DB.get('tours', r.t), ps = (await pointsOf(r.t)).filter(p => p.pano); if (!t || !ps.length) return go({ s: 'home' }, true); show('view'); $('#vpanel').hidden = $('#cross').hidden = true; $('#vbar').hidden = $('#chips').hidden = false;
+  const t = await DB.get('tours', r.t), ps = (await pointsOf(r.t)).filter(p => p.pano); if (!t || !ps.length) return go({ s: 'home' }, true); show('view'); $('#ov').innerHTML = ''; $('#cross').classList.remove('fine'); $('#vpanel').hidden = $('#cross').hidden = true; $('#vbar').hidden = $('#chips').hidden = false;
   let editing = false; const v = viewer = new PanoViewer($('#pano'), { editing: () => editing,
     onpoint: p => { $('#vname').textContent = p.name; $('#chips').hidden = editing || ps.length < 2; $('#chips').querySelectorAll('button').forEach(b => b.setAttribute('aria-current', b.dataset.p === p.id)); },
     onlink: async l => { const to = ps.find(p => p.id === l.to); if ((await ask('Törlöd ezt a nyilat?', `<p>Innen nem lehet majd átlépni ide: ${esc(to.name)}.</p>`, [['y', 'Nyíl törlése', 'bad'], ['', 'Megtartom']])).v !== 'y') return; v.cur.links = v.cur.links.filter(x => x !== l); await DB.put('points', v.cur); v.drawLinks(); } });
@@ -122,9 +123,51 @@ async function drawView(r) {
   const aim = (from, to, txt, next) => { $('#cross').hidden = false; panel(`<p><b>${txt}</b></p><div class="row"><button class="btn" id="lc" style="flex:1">Mégse</button><button class="btn main" id="lo" style="flex:1">Ide teszem</button></div>`, e => { e.querySelector('#lc').onclick = edit; e.querySelector('#lo').onclick = async () => { from.links = [...(from.links||[]).filter(l => l.to !== to.id), { to: to.id, yaw: v.heading() }]; await DB.put('points', from); v.drawLinks(); next(); }; }); };
   const add = async () => { const a = v.cur, r = await ask('Hová vezessen a nyíl?', '', [...ps.filter(p => p !== a).map(p => [p.id, p.name]), ['', 'Mégse']]); const b = ps.find(p => p.id === r.v); if (!b) return;
     aim(a, b, `Forgasd a képet úgy, hogy a célkereszt arra mutasson, amerre ez van: ${esc(b.name)}.`, async () => { if ((b.links||[]).some(l => l.to === a.id)) return edit(); await v.open(ps, b.id); $('#chips').hidden = true; aim(b, a, `Most innen visszafelé: merre van ez: ${esc(a.name)}?`, edit); }); };
-  $('#vl').onclick = edit;
+  $('#vl').onclick = edit; $('#vm').onclick = () => measure(r.t, v.cur);
+  if (r.act) { const p = ps.find(x => x.id === r.p); $('#chips').hidden = true; r.p = p.id; }
   try { await v.open(ps, r.p); } catch (e) { toast('Nem sikerült megnyitni: '+e.message); }
+  if (r.act) return marking(v, v.cur, r, panel);
   if (r.fresh) { const p = ps.find(x => x.id === r.p); panel(`<h2>Elkészült: ${esc(p.name)}</h2><p>${p.info.linked < p.info.n*.5 ? 'A képek jó részét csak a mozgásérzékelő alapján tudtam elhelyezni (kevés volt rajtuk a részlet), ezért itt-ott lehet elcsúszás.' : 'Húzd az ujjad a képen, és nézz körbe.'} Nagyobb térnél menj tovább a következő pontra.</p><div class="row"><button class="btn" id="fe" style="flex:1">Kész vagyok</button><button class="btn main" id="fn" style="flex:1">Következő állópont</button></div>`, e => { e.querySelector('#fe').onclick = () => { route.fresh = 0; history.replaceState(route, ''); panel(''); }; e.querySelector('#fn').onclick = () => nextPoint(t, p); }); }
+}
+
+/* ---------- méretek: sarkok, ajtók, ablakok bejelölése a körképen; alaprajz ---------- */
+const rid = () => Math.random().toString(36).slice(2, 8), cm = v => Math.round(v)+' cm';
+function calc(p) { const R = p.room; if (!R || R.corners.length < 3) return null; const c = [...R.corners].sort((a, b) => wrap(a.yaw)-wrap(b.yaw)), keys = c.map((x, i) => x.id+'-'+c[(i+1)%c.length].id), r = { ...R, name: p.name, corners: c, tape: keys.map(k => (R.tapes||{})[k]||0) }, s = Plan.solve(r); return s && { r, s, keys }; }
+async function heights(p) {
+  const R = p.room||{ corners: [], tapes: {}, open: [] }, a = await ask('Két magasság kell', `<label>Belmagasság (cm)<input type="text" inputmode="decimal" name="c" value="${R.ceil||''}" placeholder="például 291" autocomplete="off"></label><label>Milyen magasan volt a kamera lencséje? (cm)<input type="text" inputmode="decimal" name="k" value="${R.cam||store.get('camh', '')}" placeholder="például 134" autocomplete="off"></label><p class="meta">Ezekből számolja az app a távolságokat. Ha a mennyezet nem egyforma magas, az átlagát írd be.</p>`, [['ok', 'Tovább', 'main'], ['', 'Mégse']]); if (a.v !== 'ok') return false;
+  const n = k => parseFloat(String(a.f.get(k)).replace(',', '.')), c = n('c'), k = n('k'); if (!(k > 30 && c > k+30 && c < 2000)) { toast('Centiméterben írd be, és a belmagasság legyen nagyobb a kameráénál.'); return heights(p); }
+  store.set('camh', k); p.room = { ...R, ceil: c, cam: k }; await DB.put('points', p); return true;
+}
+async function measure(t, p) { if (!p.room && !await heights(p)) return; go(calc(p) ? { s: 'plan', t, p: p.id } : { s: 'view', t, p: p.id, act: 'corners' }); }
+function marking(v, p, rt, panel) {       // a célkeresztet húzod a pontra: így pontosabb, mint ujjal rábökni
+  const R = p.room, ov = $('#ov'), X = $('#cross'); let a = null; X.classList.add('fine'); X.hidden = false; v.spin = false; if (!R) return history.back();
+  const done0 = calc(p)||{ s: { X: [] } }, unit = q => { const l = Math.hypot(...q); return q.map(x => x/l); }, at = q => v.screen(unit([q[0], q[1], q[2]-R.cam])), seg = (q, w) => { let o = '', pen = false; for (let i = 0; i <= 32; i++) { const k = i/32, z = at([0, 1, 2].map(j => q[j]+(w[j]-q[j])*k)); o += z ? `${pen ? 'L' : 'M'}${z[0].toFixed(1)} ${z[1].toFixed(1)}` : ''; pen = !!z; } return o; };
+  const here = () => ({ yaw: v.heading(), pitch: M.pitchOf(v.matrix()) }), save = () => DB.put('points', p), done = () => { X.classList.remove('fine'); ov.innerHTML = ''; v.opt.onframe = null; if (rt.act === 'corners' && !rt.back) go({ s: 'plan', t: rt.t, p: p.id }, true); else history.back(); };
+  const raw = () => [...R.corners].sort((a, b) => wrap(a.yaw)-wrap(b.yaw)).filter(c => Plan.ok(c, R)).map(c => { const d = Plan.reach(c, R).d, y = c.yaw*D2R; return [Math.sin(y)*d, Math.cos(y)*d]; });
+  v.opt.onframe = () => { const s = rt.act === 'corners' ? raw() : done0.s.X, n = s.length; let o = '';
+    if (n > 1) { let up = '', dn = '', ve = ''; for (let i = 0; i < (n > 2 ? n : n-1); i++) { const q = s[i], w = s[(i+1)%n]; up += seg([...q, R.ceil], [...w, R.ceil]); dn += seg([...q, 0], [...w, 0]); } s.forEach(q => ve += seg([...q, 0], [...q, R.ceil])); o += `<path d="${dn}${ve}" class="o2"/><path d="${up}" class="o1"/>`; }
+    if (rt.act === 'corners') [...R.corners].sort((a, b) => wrap(a.yaw)-wrap(b.yaw)).forEach((c, i) => { const z = v.screen(M.dirOf(c.yaw, c.pitch)); if (z) o += `<circle cx="${z[0]}" cy="${z[1]}" r="5" class="o3"/><text x="${z[0]}" y="${z[1]-14}">${i+1}</text>`; });
+    if (rt.act === 'tape' && a) { const h = here(), b = Plan.point3(R, s, h.yaw, h.pitch); if (b) { o += `<path d="${seg(a.p, b.p)}" class="o4"/>`; const z = at(a.p); if (z) o += `<circle cx="${z[0]}" cy="${z[1]}" r="6" class="o3"/>`; const L = Math.hypot(...a.p.map((x, i) => x-b.p[i])), e = $('#mlen'); if (e) e.textContent = '≈ '+cm(L); } }
+    if ((rt.act === 'door' || rt.act === 'window') && a != null) { const w = Plan.hitWall(s, a); if (w) o += `<path d="${seg([...w.p, 0], [...w.p, R.ceil])}" class="o4"/>`; }
+    ov.innerHTML = o; };
+  v.go({ fov: 60 });
+  const corners = () => panel(`<h2>Sarkok: ${R.corners.length} megjelölve</h2><p>Húzd a képet úgy, hogy a célkereszt közepe pontosan a <b>mennyezet sarkán</b> legyen. Két ujjal közelíthetsz. A sorrend mindegy, a letört saroknál mindkét élét jelöld meg.</p><div class="row"><button class="btn" id="mu" style="flex:1" ${R.corners.length ? '' : 'disabled'}>Vissza</button><button class="btn main" id="ma" style="flex:1.4">Sarok ide</button><button class="btn" id="mk" style="flex:1" ${raw().length > 2 ? '' : 'disabled'}>Kész</button></div>`, e => {
+    e.querySelector('#ma').onclick = async () => { const h = here(); if (!Plan.ok(h, R)) return toast('Ide nem kerülhet sarok. A mennyezet vagy a padló egyik sarkát keresd.'); h.floor = h.pitch < 0; const old = R.corners.find(c => Math.abs(wrap(c.yaw-h.yaw)) < 1.2); if (old) { Object.assign(old, h); toast('A közeli sarkot ide igazítottam.'); } else R.corners.push({ id: rid(), ...h }); navigator.vibrate?.(25); await save(); corners(); };
+    e.querySelector('#mu').onclick = async () => { R.corners.pop(); await save(); corners(); }; e.querySelector('#mk').onclick = done; });
+  const open = () => { const nm = rt.act === 'door' ? 'ajtó' : 'ablak', g = rt.act === 'door' ? 'Az ajtó' : 'Az ablak'; panel(`<p><b>${g} ${a == null ? 'bal' : 'jobb'} szélére</b> húzd a célkeresztet. A magasság mindegy, csak az oldalirány számít.</p><div class="row"><button class="btn" id="mc" style="flex:1">Mégse</button><button class="btn main" id="mo" style="flex:1.4">Ez az ${nm} ${a == null ? 'bal' : 'jobb'} széle</button></div>`, e => { e.querySelector('#mc').onclick = done; e.querySelector('#mo').onclick = async () => { const y = here().yaw; if (a == null) { a = y; return open(); } if (Math.abs(wrap(y-a)) < 1) return toast('A két széle túl közel van egymáshoz.'); (R.open ??= []).push({ id: rid(), type: rt.act, a, b: y }); await save(); done(); }; }); };
+  const tape = () => panel(`<p>${a ? 'Húzd a célkeresztet a <b>végpontra</b>.' : 'Húzd a célkeresztet a <b>kezdőpontra</b>.'} Falon, padlón és mennyezeten mér, bútoron nem.</p>${a ? '<h2 id="mlen">≈</h2>' : ''}<div class="row"><button class="btn" id="mc" style="flex:1">Bezárás</button><button class="btn main" id="mo" style="flex:1.4">${a ? 'Új mérés' : 'Innen mérek'}</button></div>`, e => { e.querySelector('#mc').onclick = done; e.querySelector('#mo').onclick = () => { if (a) a = null; else { const h = here(), c = calc(p); a = c && Plan.point3(c.r, c.s.X, h.yaw, h.pitch); if (!a) toast('Ebbe az irányba nem találok falat.'); } tape(); }; });
+  ({ corners, door: open, window: open, tape })[rt.act]();
+}
+async function drawPlan(rt) {
+  const p = await DB.get('points', rt.p), c = p && calc(p); if (!c) return go({ s: 'tour', t: rt.t }, true); show('plan'); $('#plname').textContent = p.name; const act = a => go({ s: 'view', t: rt.t, p: p.id, act: a, back: 1 });
+  const L = i => String.fromCharCode(65+i), note = (s, i) => s.warn[i] ? `A többi adat szerint kb. ${Math.round(s.tape[i]+s.warn[i])} cm lenne. Mérd meg újra, vagy igazítsd meg a sarkot.` : '';
+  const paint = () => { const k = calc(p); $('#pls').innerHTML = Plan.svg(k.r, k.s, { letters: 1 }); k.s.tape.forEach((_, i) => { const e = $('#w'+i); if (e) { e.textContent = note(k.s, i); e.hidden = !e.textContent; } }); return k; };
+  $('#plw').innerHTML = c.s.photo.map((d, i) => `<label class="wl"><b>${L(i)}</b><span>a fotó szerint ${cm(d)}</span><input type="text" inputmode="decimal" data-k="${c.keys[i]}" value="${c.r.tape[i]||''}" placeholder="szalag" autocomplete="off" aria-label="${L(i)} fal szalaggal mért hossza centiméterben"><i>cm</i></label><p class="wn" id="w${i}" hidden></p>`).join('');
+  $('#plw').querySelectorAll('input').forEach(e => e.onchange = async () => { const x = parseFloat(e.value.replace(',', '.')); (p.room.tapes ??= {})[e.dataset.k] = x > 5 && x < 10000 ? x : 0; if (!(x > 5)) e.value = ''; await DB.put('points', p); paint(); });
+  const k = paint(); $('#plo').innerHTML = (p.room.open||[]).map(o => { const q = k.s.open.find(z => z.type === o.type && Math.abs(z.w) > 0 && Plan.hitWall(k.s.X, o.a+wrap(o.b-o.a)/2)?.i === z.wall); return `<div class="row"><span style="flex:1">${o.type === 'door' ? 'Ajtó' : 'Ablak'}${q ? ` – ${L(q.wall)} fal, ≈ ${cm(q.w)}` : ''}</span><button class="btn" data-o="${o.id}">Törlés</button></div>`; }).join('');
+  $('#plo').querySelectorAll('button').forEach(b => b.onclick = async () => { p.room.open = p.room.open.filter(o => o.id !== b.dataset.o); await DB.put('points', p); drawPlan(rt); });
+  $('#pla').onclick = () => act('door'); $('#plb').onclick = () => act('window'); $('#plc').onclick = () => act('corners'); $('#plt').onclick = () => act('tape'); $('#plh').onclick = async () => { if (await heights(p)) drawPlan(rt); };
+  $('#plx').onclick = async () => { const k = calc(p), x = Plan.svg(k.r, k.s), [w, h] = x.match(/viewBox="0 0 ([\d.]+) ([\d.]+)/).slice(1).map(Number), im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(x.replace('<svg ', `<svg width="${w}" height="${h}" `)); await im.decode(); const cv = document.createElement('canvas'), z = 2400/Math.max(w, h); cv.width = w*z; cv.height = h*z; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); save(await new Promise(q => cv.toBlob(q, 'image/png')), `${fname(p.name)} alaprajz.png`); };
 }
 
 /* ---------- mozgásérzékelő ---------- */
@@ -145,6 +188,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 const fovs = (f, asp) => [2*Math.atan(.5/f)/D2R, 2*Math.atan(.5*asp/f)/D2R];
 function rows(f, asp, mode) {
   const [h, v] = fovs(f, asp), eq = h*.68; if (mode === 'ring') return { eq, up: [] };
+  let st = eq; const reach = () => Math.atan(Math.tan(v/2*D2R)*Math.cos(st/2*D2R))/D2R, need = 93-h/2; while (st > h*.35 && reach() < need) st -= .5;
+  if (reach() >= need) return { eq: st, up: [{ yaw: 0, pitch: 90, row: 2 }, { yaw: 0, pitch: -90, row: -2 }] };
   const P = Math.min(62, v*.75), low = Math.min(v/2*.8, P-4);   // a ferde sor szélessége ott, ahol az alsó sor már véget ér
   let w = 0; for (let y = 0; y < 80; y += .5) { const d = M.toCam(M.fromAngles(0, P), M.dirOf(y, low)); if (d[2] < 0 && Math.abs(d[0]/-d[2]) <= .5/f) w = y; }
   const n = Math.ceil(360/(2*w*.74)), up = []; for (const s of [1, -1]) for (let i = 0; i < n; i++) up.push({ yaw: i*360/n, pitch: s*P, row: s });
@@ -174,20 +219,25 @@ class Sphere {                            // a már elkészült képek élő el�
   draw(R, sx, sy) { const gl = this.gl, c = this.cv; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, c.width, c.height); gl.useProgram(this.ba.p); gl.bindTexture(gl.TEXTURE_2D, this.eq); gl.uniformMatrix3fv(this.ba.u('R'), true, R); gl.uniform2f(this.ba.u('sc'), sx, sy); gl.drawArrays(gl.TRIANGLES, 0, 3); }
 }
 let sphere = null, stream = null;
-async function openCam() {
-  if (stream && stream.getVideoTracks()[0].readyState === 'live') return; const v = $('#cam');
-  stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } } });
+let lenses = [];
+async function openCam() {                // a Chrome néha nem a fő kamerát adja, ezért a lencse váltható, és megjegyezzük
+  if (stream && stream.getVideoTracks()[0].readyState === 'live') return; const v = $('#cam'), want = store.get('lens', null);
+  const get = o => navigator.mediaDevices.getUserMedia({ audio: false, video: { ...o, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } } }), any = () => get({ facingMode: { ideal: 'environment' } });
+  try { stream = await (want ? get({ deviceId: { exact: want } }) : any()); } catch (e) { if (!want || e.name === 'NotAllowedError') throw e; store.set('lens', null); stream = await any(); }
   v.srcObject = stream; await v.play().catch(() => {}); const t = Date.now(); while (!v.videoWidth && Date.now()-t < 6000) await sleep(50); if (!v.videoWidth) throw new Error('NOFRAME');
   const tr = stream.getVideoTracks()[0], cp = tr.getCapabilities ? tr.getCapabilities() : {}; if (cp.focusMode && cp.focusMode.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  try { lenses = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && (/back|rear|environment|h[aá]t/i.test(d.label) || ((d.getCapabilities && d.getCapabilities().facingMode)||[]).includes('environment'))); } catch { lenses = []; }
 }
+const lensAt = () => { const id = stream && stream.getVideoTracks()[0].getSettings().deviceId; return Math.max(0, lenses.findIndex(d => d.deviceId === id)); };
+function readCam(c) { const v = $('#cam'), l = stream.getVideoTracks()[0].label||'', key = `${v.videoWidth}x${v.videoHeight}@${l}`, cal = store.get('cam', {})[key]; Object.assign(c, { asp: v.videoHeight/v.videoWidth, key, known: !!cal, f: cal||(v.videoHeight/v.videoWidth < 1.5 ? 1.0 : 1.33), tries: 0 }); }
 function closeCam() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; $('#cam').srcObject = null; }
 let lock = null; const awake = async on => { try { if (on) lock = await navigator.wakeLock.request('screen'); else { await lock?.release(); lock = null; } } catch {} };
 let ac = null; const click = () => { try { ac ??= new AudioContext(); const o = ac.createOscillator(), g = ac.createGain(); o.type = 'square'; o.frequency.value = 1500; g.gain.setValueAtTime(.06, ac.currentTime); g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime+.05); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime+.06); } catch {} navigator.vibrate?.(35); };
 
 async function setup(title) {            // beállítás + jó tanácsok egy lapon
   const last = store.get('mode', 'full'), o = (v, b, s) => `<label class="opt"><input type="radio" name="m" value="${v}" ${v === last ? 'checked' : ''}><span style="color:inherit;font-size:17px"><b>${b}</b><span>${s}</span></span></label>`;
-  const r = await ask(title, o('full', 'Teljes gömb', 'Körben, felül és alul is. Kb. 30 kép, 2–4 perc.')+o('ring', 'Gyors kör', 'Csak egy kör szemmagasságban. Kb. 10 kép, 1 perc. A teteje és az alja elmosott marad.')+
-    `<ul class="tips"><li><b>A telefon maradjon egy helyben</b>, és te lépkedj körülötte. Ettől lesznek pontosak az illesztések.</li><li>Bent állj a szoba közepére, udvaron legalább 2 méterre a faltól, fától.</li><li>Kint kerüld a tűző napot szemből; enyhén felhős idő a legjobb.</li></ul>`, [['ok', 'Kamera indítása', 'main'], ['', 'Mégse']]);
+  const r = await ask(title, o('full', 'Teljes gömb', 'Körben, felül és alul is. Széles lencsével kb. 10, a fő lencsével kb. 30 kép. Alaprajzhoz ezt válaszd.')+o('ring', 'Gyors kör', 'Csak egy kör szemmagasságban. 6–10 kép, 1 perc. A teteje és az alja elmosott marad.')+
+    `<ul class="tips"><li><b>A kamera lencséje maradjon egy ponton</b>, és te lépkedj körülötte. Méréshez lógass zsinóron nehezéket a lencse magasságából a padló fölé.</li><li>Bent állj a szoba közepére, udvaron legalább 2 méterre a faltól, fától.</li><li>Kint kerüld a tűző napot szemből; enyhén felhős idő a legjobb.</li></ul>`, [['ok', 'Kamera indítása', 'main'], ['', 'Mégse']]);
   if (r.v !== 'ok') return null; store.set('mode', r.f.get('m')); return r.f.get('m');
 }
 async function newPoint(t, ps) { const m = await setup(ps.length ? 'Új állópont' : 'Első állópont'); if (m) capture(t, { id: uid(), tour: t.id, name: `${ps.length+1}. állópont`, links: [], created: Date.now(), mode: m }); }
@@ -202,11 +252,10 @@ async function openSensors() {           // hibák érthető magyarázattal
 async function capture(t, p, cont) {
   if (!cont) history.pushState({ s: 'cap', t: t.id }, ''); show('cap'); hint('Indul a kamera…'); $('#panel').hidden = true; $('#cbar').style.visibility = $('#map').style.visibility = 'hidden';
   if (!await openSensors()) { go({ s: 'tour', t: t.id }, true); return; } awake(true);
-  const v = $('#cam'), asp = v.videoHeight/v.videoWidth, key = `${v.videoWidth}x${v.videoHeight}`, cal = store.get('cam', {})[key];
-  try { sphere ??= new Sphere($('#sph')); } catch { await ask('Ez a böngésző túl régi', '<p>Frissítsd a Chrome-ot a Play Áruházban, majd próbáld újra.</p>', [['', 'Értem', 'main']]); closeCam(); go({ s: 'tour', t: t.id }, true); return; }
+    try { sphere ??= new Sphere($('#sph')); } catch { await ask('Ez a böngésző túl régi', '<p>Frissítsd a Chrome-ot a Play Áruházban, majd próbáld újra.</p>', [['', 'Értem', 'main']]); closeCam(); go({ s: 'tour', t: t.id }, true); return; }
   if (S.broken && (p.links||[]).length && !(await shotsOf(p.id)).length) { p.links = []; await DB.put('points', p); toast('Közben megszakadt az iránykövetés. A visszafelé mutató nyilat a nézetben, a Nyilak gombbal teheted le.'); }
   sphere.clear();
-  C = { t, p, shots: [], T: [], cur: null, asp, key, f: cal||(asp < 1.5 ? 1.0 : 1.33), known: !!cal, tries: 0, hold: 0, best: null, busy: false, phase: 'shoot', started: false, wake: wakeCap }; C.w = worker();
+  C = { t, p, shots: [], T: [], cur: null, hold: 0, best: null, busy: false, phase: 'shoot', started: false, wake: wakeCap }; readCam(C); C.w = worker();
   const old = await shotsOf(p.id); if (old.length) { for (const s of old) { const b = await createImageBitmap(s.blob, { resizeWidth: 480 }); C.shots.push({ n: s.n, R: s.R, tgt: s.tgt, bmp: b }); } C.f = p.fRel||C.f; C.known = C.known||old.length > 2; C.yaw0 = p.yaw0; C.started = true; layout(); repaint(); }
   S.speed = 99; requestAnimationFrame(tick); if (old.length) await realign(old[old.length-1]); else S.broken = false; ui();
 }
@@ -229,9 +278,10 @@ function layout() {                       // célpontok (újra)kiosztása; ami m
 }
 const angle = (a, b) => Math.acos(clamp(a[0]*b[0]+a[1]*b[1]+a[2]*b[2], -1, 1))/D2R, look = R => [-R[2], -R[5], -R[8]];
 function repaint() { sphere.clear(); for (const s of C.shots) sphere.paint(s.bmp, s.R, C.f); }
+const pole = t => Math.abs(t.row) === 2;
 function pick(d) {                        // melyik célpont legyen a következő
   const c = C, left = c.T.filter(t => !t.done); if (!left.length) { c.cur = null; return; }
-  const sc = t => { const v = M.dirOf(t.yaw, t.pitch), dy = wrap(t.yaw-M.yawOf(S.R)); return angle(v, d)+(t.row !== c.row ? 25 : 0)+(dy < -2 && Math.abs(t.pitch) < 80 ? 8 : 0)+(t.row === 2 ? 40 : 0); };
+  const sc = t => { const v = M.dirOf(t.yaw, t.pitch), dy = wrap(t.yaw-M.yawOf(S.R)); return angle(v, d)+(t.row !== c.row ? 25 : 0)+(dy < -2 && Math.abs(t.pitch) < 80 ? 8 : 0)+(pole(t) ? 40 : 0); };
   if (!c.cur || c.cur.done) c.cur = left.reduce((a, b) => sc(b) < sc(a) ? b : a); else { const n = left.find(t => t !== c.cur && angle(M.dirOf(t.yaw, t.pitch), d) < 5); if (n) c.cur = n; }
 }
 const sharpC = document.createElement('canvas'); sharpC.width = 96; sharpC.height = 128; const sharpX = sharpC.getContext('2d', { willReadFrequently: true });
@@ -255,10 +305,10 @@ function tick() {
   const td = M.dirOf(c.cur.yaw, c.cur.pitch), a = angle(td, d), q = M.toCam(R, td), s = pr(c.cur);
   if (s) { x.beginPath(); x.arc(s[0], s[1], 19, 0, 7); x.fillStyle = '#ff5a1c'; x.fill(); x.lineWidth = 4; x.strokeStyle = '#fff'; x.stroke(); }
   ringDraw(x, cx, cy, c.hold);
-  if (a > 3.4) { c.hold = 0; c.best = null; const ux = q[0], uy = -q[1], l = Math.hypot(ux, uy)||1, vx = ux/l, vy = uy/l;
+  if (a > (pole(c.cur) ? 2.6 : 3.4)) { c.hold = 0; c.best = null; const ux = q[0], uy = -q[1], l = Math.hypot(ux, uy)||1, vx = ux/l, vy = uy/l;
     if (a > 9 && (!s || Math.hypot(s[0]-cx, s[1]-cy) > 118)) { const r = 74, bx = cx+vx*r, by = cy+vy*r; x.save(); x.translate(bx, by); x.rotate(Math.atan2(vy, vx)); x.beginPath(); x.moveTo(26, 0); x.lineTo(-10, -20); x.lineTo(-2, 0); x.lineTo(-10, 20); x.closePath(); x.fillStyle = '#ff5a1c'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke(); x.restore(); }
-    const hz = Math.abs(ux) > Math.abs(uy)*.8, n = Math.round(a); hint(a < 9 ? 'Vidd a pontot a karikába' : c.cur.row === 2 ? 'Most egy kép egyenesen felfelé' : hz ? (ux > 0 ? `Fordulj jobbra  ${n}°` : `Fordulj balra  ${n}°`) : (uy < 0 ? `Emeld feljebb  ${n}°` : `Döntsd lejjebb  ${n}°`)); return; }
-  if (c.cur.row !== 2 && tilt(R)) return; hold(null, d, cx, cy);
+    const hz = Math.abs(ux) > Math.abs(uy)*.8, n = Math.round(a); hint(a < 9 ? 'Vidd a pontot a karikába' : pole(c.cur) ? (c.cur.row > 0 ? 'Most egy kép egyenesen felfelé' : 'Most egy kép egyenesen lefelé') : hz ? (ux > 0 ? `Fordulj jobbra  ${n}°` : `Fordulj balra  ${n}°`) : (uy < 0 ? `Emeld feljebb  ${n}°` : `Döntsd lejjebb  ${n}°`)); return; }
+  if (!pole(c.cur) && tilt(R)) return; hold(null, d, cx, cy);
 }
 function tilt(R) { const r = Math.atan2(R[6], R[7])/D2R; if (Math.abs(r) < 10) return false; hint(r > 0 ? 'Egyenesítsd: döntsd jobbra a tetejét' : 'Egyenesítsd: döntsd balra a tetejét', 'warn'); C.hold = 0; return true; }
 function ringDraw(x, cx, cy, k) { x.beginPath(); x.arc(cx, cy, 32, 0, 7); x.lineWidth = 8; x.strokeStyle = 'rgba(10,20,16,.5)'; x.stroke(); x.lineWidth = 4; x.strokeStyle = '#fff'; x.stroke(); if (k > 0) { x.beginPath(); x.arc(cx, cy, 32, -Math.PI/2, -Math.PI/2+Math.PI*2*Math.min(1, k)); x.lineWidth = 8; x.strokeStyle = '#2fd06a'; x.stroke(); } }
@@ -271,30 +321,31 @@ function hold(first) {                    // célon van: ha nem mozog, a legéle
 }
 function take(b, tgt) {                   // azonnal bejegyzi a képet; a mentés külön, sorban fut
   const c = C; c.busy = true; $('#flash').className = 'on'; click(); setTimeout(() => $('#flash').className = '', 60);
-  if (tgt) { tgt.done = true; c.row = tgt.row === 2 ? c.row : tgt.row; } const n = c.shots.length ? Math.max(...c.shots.map(s => s.n))+1 : 0, W = b.b.width, H = b.b.height;
+  if (tgt) { tgt.done = true; c.row = pole(tgt) ? c.row : tgt.row; } const n = c.shots.length ? Math.max(...c.shots.map(s => s.n))+1 : 0, W = b.b.width, H = b.b.height;
   const k = document.createElement('canvas'); k.width = W; k.height = H; k.getContext('2d').drawImage(b.b, 0, 0); const sm = document.createElement('canvas'); sm.width = 480; sm.height = Math.round(480*H/W); const sx = sm.getContext('2d'); sx.imageSmoothingQuality = 'high'; sx.drawImage(b.b, 0, 0, 480, sm.height); b.b.close(); sm.close = () => { sm.width = 0; };
   const s = { n, R: b.R, tgt: tgt ? { yaw: tgt.yaw, pitch: tgt.pitch, row: tgt.row } : null, bmp: sm }, brk = !!c.brk; c.brk = false; c.shots.push(s); sphere.paint(sm, b.R, c.f); c.cur = null; ui(); c.busy = false;
   c.saving = (c.saving||Promise.resolve()).then(async () => {
-    const blob = await new Promise(r => k.toBlob(r, 'image/jpeg', .92)); k.width = 0; if (!c.saved) { c.saved = true; c.p.yaw0 = c.yaw0; c.p.fRel = c.f; await DB.put('points', c.p); }
-    await DB.put('shots', { key: `${c.p.id}:${n}`, point: c.p.id, n, R: b.R, tgt: s.tgt, brk, blob }); measure(c);
+    const blob = await new Promise(r => k.toBlob(r, 'image/jpeg', .92)); k.width = 0; if (!c.saved) { c.saved = true; c.p.yaw0 = c.yaw0; c.p.fRel = c.f; c.p.camKey = c.key; await DB.put('points', c.p); }
+    await DB.put('shots', { key: `${c.p.id}:${n}`, point: c.p.id, n, R: b.R, tgt: s.tgt, brk, blob }); sizeLens(c);
   }).catch(e => toast('Nem sikerült menteni a képet: '+(e.message||e)));
 }
-async function measure(c) {               // a kamera valódi látószöge az első egymás melletti képekből
+async function sizeLens(c) {               // a kamera valódi látószöge az első egymás melletti képekből
   if (c.known || c.cal || C !== c || c.shots.length < 2 || c.tries >= 4) return; c.tries++; c.cal = true;
-  const two = (await shotsOf(c.p.id)).slice(-2).map(q => ({ blob: q.blob, R: q.R })); if (two.length < 2) { c.cal = false; c.tries--; setTimeout(() => measure(c), 200); return; }
+  const two = (await shotsOf(c.p.id)).slice(-2).map(q => ({ blob: q.blob, R: q.R })); if (two.length < 2) { c.cal = false; c.tries--; setTimeout(() => sizeLens(c), 200); return; }
   const r = await c.w.run('calibrate', { shots: two, fRel: c.f }).catch(() => null); c.cal = false; if (C !== c) return;
   if (r) { c.f = r.fRel; c.known = true; c.p.fRel = c.f; const m = store.get('cam', {}); m[c.key] = c.f; store.set('cam', m); DB.put('points', c.p).catch(() => {}); repaint(); } else if (c.tries === 1) { c.f *= 1.1; repaint(); } else return; layout(); ui();
 }
-function ui() { const c = C; if (!c) return; const n = c.T.filter(t => t.done).length, ring = c.T.filter(t => t.row === 0), rd = ring.length > 2 && ring.every(t => t.done) && (c.known || c.shots.length > 5); $('#cbar').style.visibility = $('#map').style.visibility = c.started ? 'visible' : 'hidden'; $('#undo').disabled = !c.shots.length; $('#fin').disabled = !rd; $('#fin').className = 'btn'+(rd && n === c.T.length ? ' main' : ''); $('#fin').textContent = n === c.T.length && rd ? 'Kész' : `${n} / ${c.known || c.shots.length > 2 ? c.T.length : '…'}`; if (rd && n < c.T.length) $('#fin').textContent = `Kész ${n}/${c.T.length}`; }
+function ui() { const c = C; if (!c) return; $('#lens').hidden = c.started || c.phase !== 'shoot' || lenses.length < 2; $('#lensn').textContent = `${lensAt()+1}/${lenses.length}`; const n = c.T.filter(t => t.done).length, ring = c.T.filter(t => t.row === 0), rd = ring.length > 2 && ring.every(t => t.done) && (c.known || c.shots.length > 5); $('#cbar').style.visibility = $('#map').style.visibility = c.started ? 'visible' : 'hidden'; $('#undo').disabled = !c.shots.length; $('#fin').disabled = !rd; $('#fin').className = 'btn'+(rd && n === c.T.length ? ' main' : ''); $('#fin').textContent = n === c.T.length && rd ? 'Kész' : `${n} / ${c.known || c.shots.length > 2 ? c.T.length : '…'}`; if (rd && n < c.T.length) $('#fin').textContent = `Kész ${n}/${c.T.length}`; }
 function drawMap(c, d) {                  // kiterített térkép: mi van meg, mi hiányzik, merre nézel
   const m = $('#map'), w = m.clientWidth, h = m.clientHeight, k = Math.min(2, devicePixelRatio||1); if (!w) return; if (m.width !== Math.round(w*k)) { m.width = Math.round(w*k); m.height = Math.round(h*k); } const x = m.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, w, h); x.fillStyle = 'rgba(10,20,16,.72)'; x.beginPath(); x.roundRect(0, 0, w, h, 12); x.fill();
-  const y0 = M.yawOf(S.R), px = t => [w/2+wrap(t.yaw-y0)/360*(w-24), h/2-(t.row === 2 ? 1.45 : t.row)*h*.27]; for (const t of c.T) { const [a, b] = px(t); x.beginPath(); x.arc(t.row === 2 ? w/2 : a, t.row === 2 ? 8 : b, t === c.cur ? 7 : 5, 0, 7); if (t.done) { x.fillStyle = '#fff'; x.fill(); } else if (t === c.cur) { x.fillStyle = '#ff5a1c'; x.fill(); } else { x.lineWidth = 1.6; x.strokeStyle = 'rgba(255,255,255,.65)'; x.stroke(); } }
+  const y0 = M.yawOf(S.R), px = t => [w/2+wrap(t.yaw-y0)/360*(w-24), h/2-t.row*h*.27]; for (const t of c.T) { const [a, b] = px(t); x.beginPath(); x.arc(pole(t) ? w/2 : a, pole(t) ? (t.row > 0 ? 8 : h-8) : b, t === c.cur ? 7 : 5, 0, 7); if (t.done) { x.fillStyle = '#fff'; x.fill(); } else if (t === c.cur) { x.fillStyle = '#ff5a1c'; x.fill(); } else { x.lineWidth = 1.6; x.strokeStyle = 'rgba(255,255,255,.65)'; x.stroke(); } }
   const p = Math.asin(clamp(d[2], -1, 1))/D2R; x.strokeStyle = '#fff'; x.lineWidth = 2; x.strokeRect(w/2-10, h/2-clamp(p/50, -1.2, 1.2)*h*.27-9, 20, 18);
 }
 $('#undo').onclick = async () => { const c = C; if (!c || !c.shots.length || c.busy) return; await c.saving; const s = c.shots.pop(); if (!s) return; await DB.del('shots', `${c.p.id}:${s.n}`); s.bmp.close(); if (s.tgt) { const t = c.T.find(t => t.done && t.row === s.tgt.row && Math.abs(wrap(t.yaw-s.tgt.yaw)) < 1); if (t) t.done = false; } c.cur = null; repaint(); ui(); toast('Az utolsó kép törölve.'); };
 $('#shut').onclick = async () => { const c = C; if (!c || c.busy || !S.R || !c.started) return; const d = look(S.R), t = c.T.find(t => !t.done && angle(M.dirOf(t.yaw, t.pitch), d) < 8), R = S.R.slice(); take({ b: await createImageBitmap($('#cam')), R }, t); };
 $('#fin').onclick = async () => { const c = C; if (!c || c.busy || c.ending) return; c.ending = true; hint('Mentem az utolsó képet…'); await c.saving; if (C === c) finish(c.t, c.p); };
 $('#cx').onclick = () => leaveCap();
+$('#lens').onclick = async () => { const c = C; if (!c || c.started || lenses.length < 2 || c.swap) return; c.swap = true; store.set('lens', lenses[(lensAt()+1)%lenses.length].deviceId); hint('Lencsét váltok…'); closeCam(); try { await openCam(); } catch { store.set('lens', null); try { await openCam(); } catch {} } c.swap = false; if (C !== c || !stream) return; readCam(c); c.hold = 0; c.best = null; ui(); toast(`${lensAt()+1}. lencse a ${lenses.length} közül. Amelyikkel több látszik a szobából, az a széles.`); };
 async function leaveCap() { const c = C; if (!c) return; await c.saving; if (!c.shots.length) { endCap(); if (c.phase === 'shoot' && !(await shotsOf(c.p.id)).length && await DB.get('points', c.p.id)) await delPoint(c.p); return history.back(); } const r = await ask('Abbahagyod a fotózást?', `<p>${c.shots.length} kép megmarad, később folytathatod.</p>`, [['y', 'Abbahagyom'], ['', 'Folytatom a fotózást', 'main']]); if (r.v === 'y') { endCap(); history.back(); } }
 function endCap(keep) { const c = C; C = null; if (c) { c.shots.forEach(s => s.bmp.close()); c.w.end(); } $('#ghost').hidden = true; panel(''); closeCam(); if (!keep) { S.stop(); awake(false); } }
 
@@ -304,17 +355,23 @@ function worker() {
   return { run: (cmd, job, p) => new Promise((ok, no) => { if (!w) mk(); wait.set(++n, { ok, no, p }); w.postMessage({ id: n, cmd, job }); }), end() { if (w) w.terminate(); w = null; } };
 }
 async function finish(t, p) { endCap(true); if (await process(t, p)) go({ s: 'view', t: t.id, p: p.id, fresh: 1 }, true); else go({ s: 'tour', t: t.id }, true); }
+function follow(p, N) {                    // újraszámoláskor a képek pár tized fokot mozdulhatnak: a bejelölt sarkok velük mennek
+  const mv = (yaw, pitch) => { const d = M.dirOf(yaw, pitch); let k = 0, best = -2; p.Rs.forEach((R, i) => { const c = -(R[2]*d[0]+R[5]*d[1]+R[8]*d[2]); if (c > best) { best = c; k = i; } });
+    const R = p.Rs[k], Q = N[k], l = [0, 1, 2].map(j => R[j]*d[0]+R[3+j]*d[1]+R[6+j]*d[2]), v = [0, 1, 2].map(j => Q[3*j]*l[0]+Q[3*j+1]*l[1]+Q[3*j+2]*l[2]); return { yaw: Math.atan2(v[0], v[1])/D2R, pitch: Math.asin(Math.max(-1, Math.min(1, v[2])))/D2R }; };
+  for (const c of p.room.corners||[]) Object.assign(c, mv(c.yaw, c.pitch)); for (const o of p.room.open||[]) { o.a = mv(o.a, 0).yaw; o.b = mv(o.b, 0).yaw; }
+}
 async function process(t, p) {
   show('work'); awake(true); $('#ring').innerHTML = Array.from({ length: 14 }, (_, i) => { const a = i/14*2*Math.PI-Math.PI/2; return `<circle class="dot" cx="${(105+84*Math.cos(a)).toFixed(1)}" cy="${(75+46*Math.sin(a)).toFixed(1)}" r="${(7+2.5*Math.sin(a)).toFixed(1)}"/>`; }).join('');
   const sh = await shotsOf(p.id), W = { keres: [0, .15, 'Jellegzetes pontokat keresek a képeken…'], illeszt: [.15, .6, 'Egymáshoz illesztem a képeket…'], olvaszt: [.6, .97, 'Eltüntetem a varratokat…'], ment: [.97, 1, 'Mentem a kész körképet…'] };
   const prog = (s, k) => { const [a, b, x] = W[s], v = a+(b-a)*k; $('#ws').textContent = x; $('#wb').style.width = (v*100).toFixed(1)+'%'; $('#ring').querySelectorAll('circle').forEach((c, i) => c.classList.toggle('on', i/14 < v)); }; prog('keres', 0);
-  const im = await createImageBitmap(sh[0].blob), vw = im.width, vh = im.height; im.close(); const g = document.createElement('canvas').getContext('webgl2'), mt = g ? g.getParameter(g.MAX_TEXTURE_SIZE) : 4096; g?.getExtension('WEBGL_lose_context')?.loseContext();
+  const im = await createImageBitmap(sh[0].blob), vw = im.width; im.close(); const g = document.createElement('canvas').getContext('webgl2'), mt = g ? g.getParameter(g.MAX_TEXTURE_SIZE) : 4096; g?.getExtension('WEBGL_lose_context')?.loseContext();
   const nat = (p.fRel||1)*vw*2*Math.PI*1.15, sizes = [8192, 6144, 4096].filter(s => s <= Math.max(4096, nat) && s <= mt && (s < 8192 || (navigator.deviceMemory||8) > 4)); let err;
   for (const outW of sizes.length ? sizes : [4096]) { const w = worker();
-    try { let r; const job = { shots: sh.map(s => ({ blob: s.blob, R: s.R, brk: s.brk })), fRel: p.fRel||1, known: !!store.get('cam', {})[`${vw}x${vh}`], outW };
+    try { let r; const job = { shots: sh.map(s => ({ blob: s.blob, R: s.R, brk: s.brk })), fRel: p.fRel||1, known: !!(p.info||store.get('cam', {})[p.camKey]), outW };
       try { r = await w.run('stitch', job, prog); } catch (e) { if (!/WEBGL|OffscreenCanvas/.test(e.message)) throw e; if (!window.Stitcher) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'stitch.js'; s.onload = ok; s.onerror = no; document.head.append(s); }); r = await Stitcher.stitch(job, prog); }
+      if (p.room && p.Rs && p.Rs.length === r.info.Rs.length) follow(p, r.info.Rs); p.Rs = r.info.Rs;
       Object.assign(p, { pano: withXmp(r.pano, r.w), thumb: r.thumb, fRel: r.info.f, info: { n: sh.length, w: r.w, f: r.info.f, err: r.info.err, linked: r.info.linked, pairs: r.info.pairs, coverage: r.info.coverage, ms: r.info.ms } }); await DB.put('points', p); w.end(); awake(false);
-      if (r.info.linked > sh.length*.7 && r.info.err < 2) { const m = store.get('cam', {}), k = `${vw}x${vh}`; m[k] = m[k] ? (m[k]+r.info.f)/2 : r.info.f; store.set('cam', m); }   // a következő ponthoz pontosabb látószög
+      if (p.camKey && r.info.linked > sh.length*.7 && r.info.err < 2) { const m = store.get('cam', {}), k = p.camKey; m[k] = m[k] ? (m[k]+r.info.f)/2 : r.info.f; store.set('cam', m); }   // a következő ponthoz pontosabb látószög
       return true;
     } catch (e) { err = e; console.warn(outW, e); w.end(); } }
   awake(false); await ask('Nem sikerült összerakni', `<p>A nyers képek megmaradtak, később újra megpróbálhatod az állópont menüjéből.</p><p class="meta">${esc(err && err.message||err)}</p>`, [['', 'Értem', 'main']]); return false;
@@ -333,6 +390,6 @@ async function nextPoint(t, a) {
 }
 
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
-window.__k = { S, get C() { return C; }, DB, rows };
-{ const r = history.state && ['tour', 'view'].includes(history.state.s) ? { ...history.state, fresh: 0 } : { s: 'home' }; history.replaceState(r, ''); render(r); }
+window.__k = { S, get C() { return C; }, get v() { return viewer; }, DB, rows, process };
+{ const r = history.state && ['tour', 'view', 'plan'].includes(history.state.s) ? { ...history.state, fresh: 0, act: '' } : { s: 'home' }; history.replaceState(r, ''); render(r); }
 })();

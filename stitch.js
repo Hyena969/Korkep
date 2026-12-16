@@ -219,13 +219,43 @@ function scanFocal(ims, pairs, f0, lo, hi) {
   return { f: f0*cand[bi], score: tot[bi]/used, used, edge: bi === 0 || bi === cand.length-1 };
 }
 
+/* ---------- egész képes illesztés: ha kevés a mintás pont (sima fal, mennyezet), a nagy színhatárok is elárulják a helyes irányt ---------- */
+function bands(im) {                      // 160-as méret: a lassú fényváltozás kivonva, az élek megtartva
+  if (im.hp) return im.hp; const { w, h, d } = im.L[2], n = w*h, box = (a, r) => { const t = new Float32Array(n), o = new Float32Array(n);
+    for (let y = 0; y < h; y++) { let s = 0, c = 0; for (let x = -r; x < w; x++) { if (x+r < w) { s += a[y*w+x+r]; c++; } if (x-r-1 >= 0) { s -= a[y*w+x-r-1]; c--; } if (x >= 0) t[y*w+x] = s/c; } }
+    for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let y = -r; y < h; y++) { if (y+r < h) { s += t[(y+r)*w+x]; c++; } if (y-r-1 >= 0) { s -= t[(y-r-1)*w+x]; c--; } if (y >= 0) o[y*w+x] = s/c; } } return o; };
+  const b = box(d, 9), q = new Float32Array(n); for (let i = 0; i < n; i++) { const v = d[i]-b[i]; q[i] = v/(12+Math.abs(v)); }
+  return im.hp = { w, h, f: { w, h, d: box(q, 1) }, c: { w, h, d: box(q, 3) } };
+}
+function dense(im, ring, f) {
+  const A = bands(im), k = 4, off = (k-1)/(2*k), w = im.w, h = im.h, S = [];
+  for (let y = 2; y < A.h-2; y += 2) for (let x = 2; x < A.w-2; x += 2) {
+    const a = ((x+off)*k-(w-1)/2)/f, b = -((y+off)*k-(h-1)/2)/f, R = im.R, n = Math.hypot(a, b, 1), d = [(R[0]*a+R[1]*b-R[2])/n, (R[3]*a+R[4]*b-R[5])/n, (R[6]*a+R[7]*b-R[8])/n];
+    let g = null, best = .62; for (const r of ring) { const z = -(r.R[2]*d[0]+r.R[5]*d[1]+r.R[8]*d[2]); if (z > best) { best = z; g = r; } } if (!g) continue;
+    S.push({ d, g, u: A.f.d[y*A.w+x], v: A.c.d[y*A.w+x], x: (x+off)*k, y: (y+off)*k });
+  }
+  if (S.length < 250) return null;
+  const az = Math.atan2(-im.R[2], -im.R[5]), cs = Math.max(.3, Math.hypot(im.R[2], im.R[5])), X = [Math.cos(az), -Math.sin(az), 0], Y = [-im.R[2], -im.R[5], -im.R[8]], rot = (a, t) => { const r = t*Math.PI/180; return expR(a[0]*r, a[1]*r, a[2]*r); };
+  const turn = q => mul(rot([0, 0, 1], q[0]), mul(rot(X, q[1]), rot(Y, q[2])));   // elfordulás, dőlés, csavarodás
+  const at = (M, s, o) => { const d = s.d, p = M[0]*d[0]+M[1]*d[1]+M[2]*d[2], q = M[3]*d[0]+M[4]*d[1]+M[5]*d[2], r = M[6]*d[0]+M[7]*d[1]+M[8]*d[2], R = s.g.R, z = -(R[2]*p+R[5]*q+R[8]*r); if (z < .3) return false; o[0] = (w-1)/2+f*(R[0]*p+R[3]*q+R[6]*r)/z; o[1] = (h-1)/2-f*(R[1]*p+R[4]*q+R[7]*r)/z; return o[0] > 6 && o[1] > 6 && o[0] < w-7 && o[1] < h-7; };
+  const o = [0, 0], score = (q, key, lv, step) => { const M = turn(q); let a = 0, b = 0, c = 0, n = 0; for (let i = 0; i < S.length; i += step) { const s = S[i]; if (!at(M, s, o)) continue; const t = bil(bands(s.g)[lv], o[0]/k-off, o[1]/k-off), u = s[key]; a += u*t; b += u*u; c += t*t; n++; }
+    return n*step < S.length*.5 || !b || !c ? -1 : a/Math.sqrt(b*c)-.012*((q[0]*cs/3)**2+(q[1]/2)**2+(q[2]/1.5)**2); };
+  let q = [0, 0, 0], v = -1; for (let a = -7/cs; a <= 7/cs; a += 1/cs) for (let b = -4; b <= 4; b++) for (let c = -2; c <= 2; c++) { const t = score([a, b, c], 'v', 'c', 3); if (t > v) { v = t; q = [a, b, c]; } }
+  v = score(q, 'u', 'f', 1); for (let st = .5; st > .05; st /= 2) for (let go = true, it = 0; go && it < 8; it++) { go = false; for (let i = 0; i < 3; i++) for (const e of [-st, st]) { const p = q.slice(); p[i] += i ? e : e/cs; const t = score(p, 'u', 'f', 1); if (t > v) { v = t; q = p; go = true; } } }
+  const M = turn(q), P = new Map(); if (v < .65) return { v, q };   // bizonytalan: marad a giroszkóp és a szomszédos képek iránya
+  for (const s of S) { const e = Math.abs(s.u); if (e > .12 && at(M, s, o)) { const l = P.get(s.g)||P.set(s.g, []).get(s.g); l.push({ ax: o[0], ay: o[1], bx: s.x, by: s.y, s: e }); } }
+  const L = []; for (const [g, m] of P) if (m.length >= 12) { m.sort((a, b) => b.s-a.s); L.push({ g, m: m.filter((_, i) => i%Math.ceil(m.length/40) === 0) }); }
+  return { v, q, M, L };
+}
+
 /* ---------- közös kiegyenlítés ---------- */
 function bundle(ims, links, f, opt) {
   const N = ims.length, D = 3*N+1, all = [];
   // egy képpár összsúlya korlátozott: a sok közeli pont ne húzhassa el az irányokat a gravitációval szemben
-  for (const l of links) { const q = Math.min(1, 14/l.m.length); for (const m of l.m) all.push([l.i, l.j, m, q]); }
+  for (const l of links) { const q = Math.min(1, 14/l.m.length)*(l.q||1); for (const m of l.m) all.push([l.i, l.j, m, q]); }
   const sigPx = 1.3, d2r = Math.PI/180;
-  const wTilt = 1/(.12*d2r)**2, wYaw = 1/(12*d2r)**2, wSeq = 1/((opt.seq||.8)*d2r)**2, wF = 1/(opt.sf||.12)**2, f0 = f;
+  const wTilt = 1/(opt.tilt*d2r)**2, wHold = 1/(.06*d2r)**2, wRing = 1/(.12*d2r)**2, wYaw = 1/(12*d2r)**2, wSeq = 1/((opt.seq||.8)*d2r)**2, wF = 1/(opt.sf||.12)**2, f0 = f;
+  const groups = [-2, -1, 0, 1, 2].map(k => ims.map((_, i) => i).filter(i => Math.round(Math.asin(-ims[i].Rs[8])/d2r/35) === k)).filter(G => G.length > 2 && !ims[G[0]].hold);
   function cost(Rs, ff, H, g) {
     let c = 0; const Rt = Rs.map(T), cx = (ims[0].w-1)/2, cy = (ims[0].h-1)/2;
     const ja = new Float64Array(7), jb = new Float64Array(7), ix = new Int32Array(7);
@@ -252,8 +282,12 @@ function bundle(ims, links, f, opt) {
       for (let p = 0; p < 7; p++) { g[ix[p]] += W*(ja[p]*ex+jb[p]*ey); for (let q = 0; q < 7; q++) H[ix[p]*D+ix[q]] += W*(ja[p]*ja[q]+jb[p]*jb[q]); }
     }
     for (let i = 0; i < N; i++) {         // a gravitáció megbízható, az iránytű-szög kevésbé
-      const e = logR(mul(Rs[i], T(ims[i].Rs))), W = [wTilt, wTilt, wYaw];
+      const e = logR(mul(Rs[i], T(ims[i].Rs))), W = ims[i].hold ? [wHold, wHold, wHold] : [wTilt, wTilt, wYaw];
       for (let k = 0; k < 3; k++) { c += W[k]*e[k]*e[k]; if (H) { g[3*i+k] -= W[k]*e[k]; H[(3*i+k)*(D+1)] += W[k]; } }
+    }
+    for (const G of groups) {             // egy-egy kép dőlése tévedhet, de egy teljes körben az átlaguk megbízható: ez tartja a horizontot
+      let m = 0; const ax = G.map(i => { const Q = ims[i].Rs, e = logR(mul(Rs[i], T(Q))), r = [Q[0], Q[3], Q[6]]; m += (e[0]*r[0]+e[1]*r[1]+e[2]*r[2])/G.length; return r; });
+      c += wRing*m*m; if (H) G.forEach((i, p) => { for (let k = 0; k < 3; k++) { g[3*i+k] -= wRing*m*ax[p][k]/G.length; G.forEach((j, q) => { for (let l = 0; l < 3; l++) H[(3*i+k)*D+3*j+l] += wRing*ax[p][k]*ax[q][l]/(G.length*G.length); }); } });
     }
     const C = Rs.map((R, i) => mul(R, T(ims[i].Rs)));
     for (let j = 1; j < N; j++) {         // egymás utáni képek közt a giroszkóp pontos
@@ -492,21 +526,38 @@ async function stitch(job, prog) {
   const w = ims[0].w; let f = job.fRel*w;
   const near = []; for (let i = 1; i < N; i++) if (overlap(ims[i-1], ims[i], f) > .15) near.push([i-1, i]);
   near.sort((a, b) => Math.min(ims[b[0]].pts.length, ims[b[1]].pts.length)-Math.min(ims[a[0]].pts.length, ims[a[1]].pts.length));
-  const sf = near.length ? scanFocal(ims, near.slice(0, 10), f, job.known ? .9 : .72, job.known ? 1.11 : 1.42) : null;
+  const sf = near.length ? scanFocal(ims, near.slice(0, 10), f, job.known ? .9 : .45, job.known ? 1.11 : 1.42) : null;
   if (sf && sf.score > .6) f = sf.f;
   const info = { fStart: job.fRel, fScan: f/w, pairs: 0, matches: 0 };
-  let links = [];
-  const rounds = [{ S: 7, tol: 7 }, { S: 8, tol: 6 }, { S: 3, tol: 5 }];
-  for (let r = 0; r < rounds.length; r++) {
-    links = []; const cand = [];
-    for (let i = 0; i < N; i++) for (let j = i+1; j < N; j++) { const o = overlap(ims[i], ims[j], f); if (o > (r ? .07 : .16)) cand.push([i, j]); }
-    for (let q = 0; q < cand.length; q++) {
-      const [i, j] = cand[q], raw = matchPair(ims[i], ims[j], f, rounds[r].S), m = ransac(ims[i], ims[j], f, raw, rounds[r].tol);
-      if (m.length >= 8 && m.length >= raw.length*.3) links.push({ i, j, raw, m });
-      if (q%6 === 0) { prog('illeszt', (r+q/cand.length)/rounds.length); await 0; }
+  let links = []; info.dense = [];
+  async function fit(set, rounds, opt, p0, p1) {   // párosítás és kiegyenlítés több körben, egyre szűkebb kereséssel
+    let L = [];
+    for (let r = 0; r < rounds.length; r++) {
+      L = []; const cand = [];
+      for (let i = 0; i < set.length; i++) for (let j = i+1; j < set.length; j++) { const o = overlap(set[i], set[j], f); if (o > (r ? .07 : .16)) cand.push([i, j]); }
+      for (let q = 0; q < cand.length; q++) {
+        const [i, j] = cand[q], raw = matchPair(set[i], set[j], f, rounds[r].S), m = ransac(set[i], set[j], f, raw, rounds[r].tol);
+        if (m.length >= 8 && m.length >= raw.length*.3) L.push({ i, j, raw, m });
+
+        if (q%6 === 0) { prog('illeszt', p0+(p1-p0)*(r+q/cand.length)/rounds.length); await 0; }
+      }
+      if (opt.ring) for (let i = 0; i < set.length; i++) { const im = set[i]; if (im.hold) continue;
+        const own = L.filter(l => (l.i === i && set[l.j].hold) || (l.j === i && set[l.i].hold)).reduce((n, l) => n+l.m.length, 0); if (own >= 40) continue;
+        if (im.dn === undefined) { im.dn = dense(im, opt.ring, f); if (im.dn) info.dense.push([im.idx, own, +im.dn.v.toFixed(3), ...im.dn.q.map(v => +v.toFixed(2))]); }
+        if (im.dn && im.dn.L) for (const l of im.dn.L) L.push({ i: set.indexOf(l.g), j: i, raw: [], m: l.m, q: .1 }); }
+      f = bundle(set, L, f, { ...opt, sf: opt.sf || (r ? .2 : .08) });
     }
-    f = bundle(ims, links, f, { sf: r ? .2 : .08 });
+    return L;
   }
+  const R3 = [{ S: 7, tol: 7 }, { S: 8, tol: 6 }, { S: 3, tol: 5 }], ring = ims.filter(im => Math.abs(Math.asin(-im.Rs[8])) < .35), rest = ims.filter(im => !ring.includes(im));
+  // 1. lépés: a szemmagasságban körbefutó képek – ezek záródnak körbe, ezért ezek a legmegbízhatóbbak
+  if (ring.length >= 4 && rest.length) {
+    await fit(ring, R3, { tilt: .5 }, 0, .4);
+    const Cy = ring.map(im => logR(mul(im.R, T(im.Rs)))[2]);
+    for (const im of rest) { let k = 0; ring.forEach((q, i) => { if (Math.abs(q.idx-im.idx) < Math.abs(ring[k].idx-im.idx)) k = i; }); im.Rs = mul(expR(0, 0, Cy[k]), im.Rs); im.R = im.Rs.slice(); }
+    for (const im of ring) { im.Rs = im.R.slice(); im.hold = true; }
+    links = await fit(ims, R3, { tilt: .25, sf: .004, ring }, .4, 1);      // 2. lépés: a többi kép ehhez igazodik
+  } else links = await fit(ims, R3, { tilt: rest.length ? .12 : .5 }, 0, 1);
   info.pairs = links.length; info.matches = links.reduce((s, l) => s+l.m.length, 0);
   const linked = new Set(); links.forEach(l => { linked.add(l.i); linked.add(l.j); }); info.linked = linked.size;
   // átlagos maradó hiba képpontban (640-es méretben)
@@ -525,10 +576,10 @@ async function stitch(job, prog) {
 /* gyors látószög-mérés az első két képből, fotózás közben */
 async function calibrate(job) {
   const ims = []; for (let i = 0; i < 2; i++) { const im = await prepare(job.shots[i], i); im.pts = corners(im, 420); ims.push(im); }
-  const w = ims[0].w, s = scanFocal(ims, [[0, 1]], job.fRel*w, .7, 1.45);
+  const w = ims[0].w, s = scanFocal(ims, [[0, 1]], job.fRel*w, .42, 1.45);
   if (!s || s.score < .72 || s.edge) return null;
   const raw = matchPair(ims[0], ims[1], s.f, 5), m = ransac(ims[0], ims[1], s.f, raw, 5);
-  let f = s.f; if (m.length > 14) f = bundle(ims, [{ i: 0, j: 1, m }], s.f, { seq: .25, sf: .1 });
+  let f = s.f; if (m.length > 14) f = bundle(ims, [{ i: 0, j: 1, m }], s.f, { seq: .25, sf: .1, tilt: .12 });
   return { fRel: f/w, score: s.score, n: m.length };
 }
 

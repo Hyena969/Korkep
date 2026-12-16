@@ -78,9 +78,11 @@ ol.how li{display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:start
 .vtop{position:absolute;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top)) 10px 0;display:flex;gap:8px;align-items:center;pointer-events:none}.vtop>*{pointer-events:auto}
 .vtop .ib,.vbar .ib{background:rgba(10,20,16,.74);color:#fff;border-radius:12px}.vtop h2{font-size:18px;background:rgba(10,20,16,.74);padding:12px 14px;border-radius:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vbot{position:absolute;left:0;right:0;bottom:0;padding:0 10px calc(12px + env(safe-area-inset-bottom));display:grid;gap:10px;pointer-events:none}.vbot>*{pointer-events:auto}
-.vbar{display:flex;gap:8px;justify-content:center}.vbar .ib{width:auto;flex:1 1 auto;max-width:180px;padding:0 8px;display:flex;gap:6px;align-items:center;justify-content:center;font-size:15px;font-weight:600}.vbar .ib[aria-pressed=true]{background:#fff;color:#13231c}
+.vbar{display:flex;gap:8px;justify-content:center}.vbar .ib{width:auto;height:58px;flex:1 1 0;max-width:130px;padding:4px 2px;display:flex;flex-direction:column;gap:2px;align-items:center;justify-content:center;font-size:14px;line-height:1.1;font-weight:600}.vbar .ib[aria-pressed=true]{background:#fff;color:#13231c}
 #chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px}#chips button{flex:none;border:2px solid transparent;background:rgba(10,20,16,.74);color:#fff;border-radius:10px;min-height:44px;padding:6px 14px;font-size:15px;font-weight:600}#chips button[aria-current=true]{border-color:#fff}
 #cross{position:absolute;left:50%;top:50%;width:64px;height:64px;transform:translate(-50%,-50%);pointer-events:none}
+#lens{position:relative}#lens small{position:absolute;right:3px;bottom:1px;font-size:13px;font-weight:700}#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#ov .o1{fill:none;stroke:#ff5a1c;stroke-width:2.5}#ov .o2{fill:none;stroke:#fff;stroke-width:1.5;opacity:.75;stroke-dasharray:5 5}#ov .o3{fill:#ff5a1c;stroke:#fff;stroke-width:2}#ov .o4{fill:none;stroke:#ffe14d;stroke-width:3.5}#ov text{fill:#fff;font:700 17px system-ui,sans-serif;text-anchor:middle;paint-order:stroke;stroke:#0c1512;stroke-width:4px}#cross .c2,#cross.fine .c1{display:none}#cross.fine .c2{display:inline}#cross.fine{width:72px;height:72px}
+#pls svg{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}.wl{display:grid;grid-template-columns:34px 1fr 96px 26px;gap:10px;align-items:center;min-height:52px;border-top:1px solid var(--line)}.wl b{width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--paper);display:grid;place-items:center}.wl input{width:100%;min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--field);padding:6px 10px;font-size:18px;text-align:right}.wl i{font-style:normal;color:var(--soft)}.wn{color:light-dark(#a11b14,#ff9d94);font-size:15px;padding:0 0 10px 44px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two .btn{padding-inline:8px}.top h2{font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:8px 4px}
 #vpanel{background:var(--paper);color:var(--ink);border-radius:16px;padding:16px;display:grid;gap:12px;max-width:560px;margin-inline:auto;width:100%}
 
 /* párbeszéd */
@@ -90,6 +92,7 @@ dialog input[type=text]{width:100%;min-height:52px;border:2px solid var(--line);
 .opt{display:grid;grid-template-columns:24px 1fr;gap:12px;padding:14px;border:2px solid var(--line);border-radius:12px;align-items:start;cursor:pointer}.opt:has(:checked){border-color:var(--mark)}.opt input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--mark)}.opt b{display:block}.opt span{color:var(--soft);font-size:15px;display:block;line-height:1.4}
 .tips{margin:0;padding-left:20px;display:grid;gap:6px;font-size:16px}
 #toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:12px;font-weight:600;z-index:9;max-width:88vw;width:max-content}
+#plo .row+.row{margin-top:8px}
 </style>
 </head>
 <body>
@@ -124,7 +127,7 @@ dialog input[type=text]{width:100%;min-height:52px;border:2px solid var(--line);
 
 <section class="screen" id="cap" hidden>
   <canvas id="sph"></canvas><video id="cam" playsinline muted autoplay></video><img id="ghost" alt="" hidden><canvas id="hud"></canvas><div id="flash"></div>
-  <div class="ctop"><button class="ib" id="cx" aria-label="Fotózás megszakítása"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div id="hint" role="status" aria-live="polite">Indul a kamera…</div><span></span></div>
+  <div class="ctop"><button class="ib" id="cx" aria-label="Fotózás megszakítása"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div id="hint" role="status" aria-live="polite">Indul a kamera…</div><button class="ib" id="lens" aria-label="Másik hátsó lencse" hidden><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/></svg><small id="lensn"></small></button></div>
   <div class="cbot"><div id="panel" hidden></div><canvas id="map" aria-hidden="true"></canvas>
     <div class="cbar" id="cbar"><button class="ib" id="undo" aria-label="Utolsó kép törlése"><svg class="i" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12" transform="translate(0 -3)"/></svg></button><button id="shut" aria-label="Kép készítése kézzel"></button><button class="btn" id="fin">Kész</button></div></div>
 </section>
@@ -132,16 +135,26 @@ dialog input[type=text]{width:100%;min-height:52px;border:2px solid var(--line);
 <section class="screen" id="work" hidden><svg viewBox="0 0 210 150" aria-hidden="true" id="ring"></svg><h2 id="wt">Összerakom a körképet</h2><p id="ws" role="status">Előkészítés…</p><div class="bar"><i id="wb"></i></div><p class="meta">Hagyd nyitva az appot, amíg elkészül.</p></section>
 
 <section class="screen" id="view" hidden>
-  <div id="pano"></div><svg id="cross" viewBox="0 0 64 64" hidden><circle cx="32" cy="32" r="20" fill="none" stroke="#fff" stroke-width="4"/><circle cx="32" cy="32" r="5" fill="#ff5a1c"/></svg>
+  <div id="pano"></div><svg id="ov" aria-hidden="true"></svg><svg id="cross" viewBox="0 0 64 64" hidden><g class="c1"><circle cx="32" cy="32" r="20" fill="none" stroke="#fff" stroke-width="4"/><circle cx="32" cy="32" r="5" fill="#ff5a1c"/></g><g class="c2"><path d="M32 2v22M32 40v22M2 32h22M40 32h22" stroke="#0c1512" stroke-width="5"/><path d="M32 2v22M32 40v22M2 32h22M40 32h22" stroke="#fff" stroke-width="2"/><circle cx="32" cy="32" r="1.6" fill="#ff5a1c"/></g></svg>
   <div class="vtop"><button class="ib" data-back aria-label="Vissza"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="vname"></h2></div>
   <div class="vbot"><div id="vpanel" hidden></div><div id="chips"></div>
-    <div class="vbar" id="vbar"><button class="ib" id="vg" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M4 9c-1.3 2-1.3 4 0 6M20 9c1.3 2 1.3 4 0 6"/></svg>Mozgatás</button><button class="ib" id="vp"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 5V2M19 12h3M12 19v3M5 12H2"/></svg>Kisbolygó</button><button class="ib" id="vl"><svg class="i" viewBox="0 0 24 24"><path d="M4 18 12 7l8 11-3 1-5-6-5 6z"/></svg>Nyilak</button></div></div>
+    <div class="vbar" id="vbar"><button class="ib" id="vg" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><rect x="8" y="4" width="8" height="16" rx="2"/><path d="M4 9c-1.3 2-1.3 4 0 6M20 9c1.3 2 1.3 4 0 6"/></svg>Mozgatás</button><button class="ib" id="vp"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 5V2M19 12h3M12 19v3M5 12H2"/></svg>Kisbolygó</button><button class="ib" id="vl"><svg class="i" viewBox="0 0 24 24"><path d="M4 18 12 7l8 11-3 1-5-6-5 6z"/></svg>Nyilak</button><button class="ib" id="vm"><svg class="i" viewBox="0 0 24 24"><path d="M3 16 16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l3 3M13 6l2 2"/></svg>Méretek</button></div></div>
+</section>
+
+<section class="screen" id="plan" hidden>
+  <header class="top"><button class="ib" data-back aria-label="Vissza"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="plname"></h2></header>
+  <div class="wrap list"><div id="pls"></div>
+    <div><h2>Falak</h2><p class="meta">Írd be, amit szalaggal lemértél. Az app ehhez igazítja a többit.</p><div id="plw"></div></div>
+    <div id="plo"></div>
+    <div class="two"><button class="btn" id="pla">Ajtó jelölése</button><button class="btn" id="plb">Ablak jelölése</button><button class="btn" id="plc">Sarkok igazítása</button><button class="btn" id="plh">Magasságok</button></div></div>
+  <div class="dock"><button class="btn" id="plt">Mérés a képen</button><button class="btn main" id="plx">Mentés képként</button></div>
 </section>
 
 <dialog id="dlg"><form method="dialog" id="dform"></form></dialog>
 <div id="toast" role="status" hidden></div>
 
 <script src="viewer.js"></script>
+<script src="plan.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

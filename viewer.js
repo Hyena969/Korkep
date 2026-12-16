@@ -134,14 +134,16 @@ class PanoViewer {
     gl.viewport(0, 0, c.width, c.height); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tA.t); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, (this.tB||this.tA).t);
     gl.uniformMatrix3fv(this.u.R, true, R); gl.uniform2f(this.u.sc, rx, ry); gl.uniform1f(this.u.d, d); gl.uniform1f(this.u.yb, this.yb||0); gl.uniform1f(this.u.mx, this.mix); gl.uniform2f(this.u.lod, lod(this.tA.w), lod((this.tB||this.tA).w));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this._p = { R, rx, ry, d, W, H }; if (this.opt.onframe) this.opt.onframe(this);
     let nl = 0, nr = 0;
     for (const m of this.marks||[]) {    // a nyilak a padlón „fekszenek” az irányukban; ami nem látszik, a kép szélén jelzi, merre kell fordulni
-      const p = toCam(R, dirOf(m.l.yaw, -20)), th = -p[2], s = (d+1)/(d+th), b = m.b; b.hidden = this.busy||this.fov > 150; if (b.hidden) continue;
+      const p = toCam(R, dirOf(m.l.yaw, -20)), th = -p[2], s = (d+1)/(d+th), b = m.b; b.hidden = this.busy||this.fov > 150||!!this.opt.onframe; if (b.hidden) continue;
       const x = W/2+p[0]*s/rx*W/2, y = H/2-p[1]*s/ry*H/2, on = d+th > .15 && x > 20 && x < W-20 && y > 50 && y < H-30; b.classList.toggle('edge', !on);
       if (on) { b.style.transform = `translate(-50%,-50%) translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${clamp(75/this.fov, .6, 1.25).toFixed(3)})`; continue; }
       const left = p[0] < 0; b.classList.toggle('left', left); b.style.transform = `translate(${left ? 0 : W}px,${(H*.42+(left ? nl++ : nr++)*58).toFixed(0)}px) translate(${left ? 8 : -8}px,-50%)${left ? '' : ' translateX(-100%)'}`;
     }
   }
+  screen(w) { const s = this._p; if (!s) return null; const p = toCam(s.R, w), th = -p[2], k = (s.d+1)/(s.d+th); return s.d+th > .12 ? [s.W/2+p[0]*k/s.rx*s.W/2, s.H/2-p[1]*k/s.ry*s.H/2] : null; }   // világirány -> képernyőpont
   destroy() { this.dead = true; cancelAnimationFrame(this.raf); removeEventListener('keydown', this.onkey); removeEventListener('deviceorientation', this.onori); const x = this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); this.box.replaceChildren(); }
 }
 PanoViewer.css = `.pv{position:relative;overflow:hidden;background:#0c1512}.pv canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}.pv canvas:active{cursor:grabbing}
