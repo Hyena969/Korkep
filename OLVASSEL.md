@@ -11,7 +11,7 @@ Settings > Pages > Deploy from a branch > main, /(root) > Save.
 - `index.html` – a felület
 - `app.js` – képernyők, tárolás, a fotózás vezetése
 - `stitch.js` – képösszefűző motor (háttérszálon fut)
-- `plan.js` – alaprajz: a bejelölt sarkokból és a szalaggal mért hosszakból számol és rajzol
+- `plan.js` – alaprajz: a bejelölt sarkokból és a szalaggal mért hosszakból számol és rajzol szobát, és a közös ajtóknál házzá illeszti őket
 - `viewer.js` – körbeforgatható nézet; a megosztott HTML-fájlba is ez kerül
 - `sw.js`, `manifest.webmanifest`, `icon-*.png` – telepíthető, internet nélkül is induló app
 

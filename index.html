@@ -92,7 +92,7 @@ dialog input[type=text],dialog input:not([type]),dialog select{color:inherit;fon
 .opt{display:grid;grid-template-columns:24px 1fr;gap:12px;padding:14px;border:2px solid var(--line);border-radius:12px;align-items:start;cursor:pointer}.opt:has(:checked){border-color:var(--mark)}.opt input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--mark)}.opt b{display:block}.opt span{color:var(--soft);font-size:15px;display:block;line-height:1.4}
 .tips{margin:0;padding-left:20px;display:grid;gap:6px;font-size:16px}
 #toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:12px;font-weight:600;z-index:9;max-width:88vw;width:max-content}
-.wl.op{grid-template-columns:1fr 96px 26px 48px;min-height:64px}.wl.op.bx{grid-template-columns:1fr auto 48px}.wl.op.bx .btn{min-height:44px;padding:6px 14px}.wl.op small{color:var(--soft);font-size:15px}
+.sw{width:100%;min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--field);color:inherit;font:inherit;font-size:16px;padding:6px 10px;margin-bottom:12px}#hsv{overflow:auto;border-radius:12px;border:1px solid var(--line);background:#fff;max-height:74vh}#hsv svg{display:block;width:100%;height:auto}#hsv.big svg{width:240%}#hsm:empty{display:none}.wl.op{grid-template-columns:1fr 96px 26px 48px;min-height:64px}.wl.op.bx{grid-template-columns:1fr auto 48px}.wl.op.bx .btn{min-height:44px;padding:6px 14px}.wl.op small{color:var(--soft);font-size:15px}
 </style>
 </head>
 <body>
@@ -144,10 +144,17 @@ dialog input[type=text],dialog input:not([type]),dialog select{color:inherit;fon
 <section class="screen" id="plan" hidden>
   <header class="top"><button class="ib" data-back aria-label="Vissza"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="plname"></h2></header>
   <div class="wrap list"><div id="pls"></div>
-    <div><h2>Falak</h2><p class="meta">Írd be, amit szalaggal lemértél. Az app ehhez igazítja a többit.</p><div id="plw"></div></div>
+    <div><h2>Falak</h2><p class="meta">Legalább a leghosszabb falat mérd le szalaggal, az app ahhoz igazítja a többit is. A legpontosabb, ha mindet beírod.</p><div id="plw"></div><p class="meta" id="plf" style="padding:10px 0 0" hidden></p></div>
     <div id="plo"></div><div id="plk"></div>
     <div class="two"><button class="btn" id="pla">Ajtó jelölése</button><button class="btn" id="plb">Ablak jelölése</button><button class="btn" id="plc">Sarkok igazítása</button><button class="btn" id="plh">Magasságok</button><button class="btn" id="plj" style="grid-column:1/-1">Kémény, kiálló rész</button></div></div>
   <div class="dock"><button class="btn" id="plt">Mérés a képen</button><button class="btn main" id="plx">Mentés képként</button></div>
+</section>
+
+<section class="screen" id="house" hidden>
+  <header class="top"><button class="ib" data-back aria-label="Vissza"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="hsname"></h2></header>
+  <div class="wrap list"><div><div id="hsv"></div><p class="meta">Koppints a rajzra a nagyításhoz.</p></div><div id="hsm"></div><div id="hsl"></div>
+    <div class="two"><button class="btn" id="hsn" style="grid-column:1/-1">Két szoba összekötése</button><button class="btn" id="hsr">Forgatás</button><button class="btn" id="hse">Külső fal</button></div></div>
+  <div class="dock"><button class="btn main" id="hsx">Mentés képként</button></div>
 </section>
 
 <dialog id="dlg"><form method="dialog" id="dform"></form></dialog>

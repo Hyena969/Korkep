@@ -18,11 +18,11 @@ async function delPoint(p) { for (const s of await shotsOf(p.id)) await DB.del('
 /* ---------- képernyők ---------- */
 let urls = []; const url = b => { const u = URL.createObjectURL(b); urls.push(u); return u; };
 let route = { s: 'home' }, viewer = null;
-const screens = ['home', 'tour', 'cap', 'work', 'view', 'plan'], show = id => screens.forEach(s => $('#'+s).hidden = s !== id);
+const screens = ['home', 'tour', 'cap', 'work', 'view', 'plan', 'house'], show = id => screens.forEach(s => $('#'+s).hidden = s !== id);
 async function go(r, replace) { history[replace ? 'replaceState' : 'pushState'](r, ''); await render(r); }
 async function render(r) {
   route = r||{ s: 'home' }; if (viewer) { viewer.destroy(); viewer = null; } const old = urls; urls = []; setTimeout(() => old.forEach(u => URL.revokeObjectURL(u)), 500);
-  if (route.s === 'tour') return drawTour(route.t); if (route.s === 'view') return drawView(route); if (route.s === 'plan') return drawPlan(route); return drawHome();
+  if (route.s === 'tour') return drawTour(route.t); if (route.s === 'view') return drawView(route); if (route.s === 'plan') return drawPlan(route); if (route.s === 'house') return drawHouse(route); return drawHome();
 }
 addEventListener('popstate', async e => {
   if (C) { history.pushState({ s: 'cap' }, ''); leaveCap(); return; }
@@ -49,7 +49,8 @@ async function drawTour(id) {
   const t = await DB.get('tours', id); if (!t) return go({ s: 'home' }, true); show('tour'); const ps = await pointsOf(id);
   $('#tname').value = t.name; $('#tname').onchange = async e => { t.name = e.target.value.trim()||t.name; e.target.value = t.name; await DB.put('tours', t); };
   const done = ps.filter(p => p.pano); $('#walkin').disabled = !done.length; $('#walkin').onclick = () => go({ s: 'view', t: id, p: done[0].id }); $('#addp').onclick = () => newPoint(t, ps);
-  $('#pts').innerHTML = ps.map(p => `<article class="pt" data-p="${p.id}"><button class="im" aria-label="${esc(p.name)} megnyitása">${p.thumb ? `<img class="strip" alt="" src="${url(p.thumb)}">` : '<span class="strip"></span>'}<span>${p.pano ? (p.links||[]).length ? (p.links||[]).map(l => '→ '+esc((ps.find(q => q.id === l.to)||{}).name||'')).join('  ') : ps.length > 1 ? 'Nincs összekötve' : 'Megnyitás' : 'Befejezetlen – folytatás'}</span></button><div class="row"><input value="${esc(p.name)}" aria-label="Az állópont neve" maxlength="40"><button class="ib" aria-label="${esc(p.name)} műveletei"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></article>`).join('') || '<p class="note">Itt még nincs állópont. Koppints az „Új állópont” gombra, és kezdheted a fotózást.</p>';
+  const plans = ps.filter(p => calc(p)).length;
+  $('#pts').innerHTML = (plans ? `<button class="btn" id="hsb"><svg class="i" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 12h7M11 4v5M11 15v5"/></svg>Ház alaprajza (${plans} szoba)</button>` : '')+(ps.map(p => `<article class="pt" data-p="${p.id}"><button class="im" aria-label="${esc(p.name)} megnyitása">${p.thumb ? `<img class="strip" alt="" src="${url(p.thumb)}">` : '<span class="strip"></span>'}<span>${p.pano ? (p.links||[]).length ? (p.links||[]).map(l => '→ '+esc((ps.find(q => q.id === l.to)||{}).name||'')).join('  ') : ps.length > 1 ? 'A bejáráshoz még nincs nyíl' : 'Megnyitás' : 'Befejezetlen – folytatás'}</span></button><div class="row"><input value="${esc(p.name)}" aria-label="Az állópont neve" maxlength="40"><button class="ib" aria-label="${esc(p.name)} műveletei"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button></div></article>`).join('') || '<p class="note">Itt még nincs állópont. Koppints az „Új állópont” gombra, és kezdheted a fotózást.</p>'); if (plans) $('#hsb').onclick = () => go({ s: 'house', t: id });
   for (const el of $('#pts').querySelectorAll('article')) { const p = ps.find(x => x.id === el.dataset.p), [im, mb] = el.querySelectorAll('button');
     im.onclick = () => p.pano ? go({ s: 'view', t: id, p: p.id }) : resume(t, p);
     el.querySelector('input').onchange = async e => { p.name = e.target.value.trim()||p.name; e.target.value = p.name; await DB.put('points', p); drawTour(id); };
@@ -57,11 +58,11 @@ async function drawTour(id) {
   $('#tmenu').onclick = () => tourMenu(t, done);
 }
 async function pointMenu(t, p) {
-  const sh = await shotsOf(p.id), r = await ask(p.name, '', [...(p.pano ? [['plan', p.room ? 'Alaprajz és méretek' : 'Méretek felvétele, alaprajz', 'main'], ['jpg', '360°-os kép mentése (JPG)']] : []), ...(sh.length > 2 ? [['again', 'Összerakás újra a nyers képekből'], ['zip', `Nyers képek mentése (${sh.length} kép, ZIP)`]] : []), ...(p.pano && sh.length ? [['free', 'Nyers képek törlése (helyet szabadít fel)']] : []), ['del', 'Állópont törlése', 'bad'], ['', 'Mégse']]);
+  const sh = await shotsOf(p.id), r = await ask(p.name, '', [...(p.pano ? [['plan', p.room ? 'Alaprajz és méretek' : 'Méretek felvétele, alaprajz', 'main'], ['jpg', '360°-os kép mentése (JPG)']] : []), ...(sh.length > 2 ? [['again', 'Összerakás újra a nyers képekből'], ['zip', `Nyers képek mentése vagy küldése (${sh.length} kép)`]] : []), ...(p.pano && sh.length ? [['free', 'Nyers képek törlése (helyet szabadít fel)']] : []), ['del', 'Állópont törlése', 'bad'], ['', 'Mégse']]);
   if (r.v === 'plan') measure(t.id, p);
   if (r.v === 'jpg') save(p.pano, `${fname(t.name)} - ${fname(p.name)} 360.jpg`);
   if (r.v === 'again') { await process(t, p); go({ s: 'tour', t: t.id }, true); }
-  if (r.v === 'zip') save(await zip([...sh.map(s => [`${String(s.n).padStart(2, '0')}.jpg`, s.blob]), ['meta.json', new Blob([JSON.stringify({ app: 2, camKey: p.camKey, room: p.room, yaw0: p.yaw0, fRel: p.fRel, info: p.info, ua: navigator.userAgent, shots: sh.map(s => ({ file: `${String(s.n).padStart(2, '0')}.jpg`, R: s.R, tgt: s.tgt, brk: s.brk })) })])]]), `${fname(p.name)} nyers.zip`);
+  if (r.v === 'zip') { const z = await zip([...sh.map(s => [`${String(s.n).padStart(2, '0')}.jpg`, s.blob]), ['meta.json', new Blob([JSON.stringify({ app: 2, camKey: p.camKey, room: p.room, yaw0: p.yaw0, fRel: p.fRel, info: p.info, ua: navigator.userAgent, shots: sh.map(s => ({ file: `${String(s.n).padStart(2, '0')}.jpg`, R: s.R, tgt: s.tgt, brk: s.brk })) })])]]), nm = `${fname(p.name)} nyers`, k = calc(p); save(z, nm+'.zip', { blob: await rawPage(p.name, nm+'.zip', z, k && Plan.svg(k.r, k.s), sh.length), name: nm+'.html' }); }
   if (r.v === 'free') { for (const s of sh) await DB.del('shots', s.key); toast('A nyers képek törölve, a kész körkép megmaradt.'); }
   if (r.v === 'del' && (await ask('Törlöd ezt az állópontot?', `<p>${esc(p.name)} és a képei végleg törlődnek.</p>`, [['y', 'Törlés', 'bad'], ['', 'Megtartom']])).v === 'y') { await delPoint(p); drawTour(t.id); }
 }
@@ -78,10 +79,14 @@ $('#new').onclick = async () => {
 
 /* ---------- mentés, megosztás ---------- */
 const fname = s => s.replace(/[^\p{L}\p{N} ._-]/gu, '').trim()||'korkep';
-async function save(blob, name) {
-  const f = new File([blob], name, { type: blob.type||'application/octet-stream' });
-  const r = await ask('Elkészült a fájl', `<p>${esc(name)}<br><span class="meta">${(blob.size/1048576).toFixed(1)} MB</span></p>`, [...(navigator.canShare && navigator.canShare({ files: [f] }) ? [['s', 'Küldés másnak', 'main']] : []), ['d', 'Letöltés a telefonra'], ['', 'Bezárás']]);
-  if (r.v === 's') { try { await navigator.share({ files: [f], title: name }); } catch (e) { if (e.name !== 'AbortError') dl(f); } } if (r.v === 'd') dl(f);
+async function save(blob, name, alt) {      // alt: ha a fájltípust a Chrome nem engedi megosztani (például ZIP), ezt adja át helyette
+  const f = new File([blob], name, { type: blob.type||'application/octet-stream' }), g = alt ? new File([alt.blob], alt.name, { type: alt.blob.type }) : f, can = /\.(html|jpe?g|png|pdf|txt)$/i.test(g.name) && navigator.canShare && navigator.canShare({ files: [g] });
+  const r = await ask('Elkészült a fájl', `<p>${esc(name)}<br><span class="meta">${(blob.size/1048576).toFixed(1)} MB</span></p>`, [...(can ? [['s', 'Megosztás (Drive, Gmail…)', 'main']] : []), ['d', 'Letöltés a telefonra'], ['', 'Bezárás']]);
+  if (r.v === 's') { try { await navigator.share({ files: [g], title: g.name }); } catch (e) { if (e.name !== 'AbortError') { dl(f); toast('A megosztás nem sikerült, ezért letöltöttem a Letöltések mappába.'); } } } if (r.v === 'd') dl(f);
+}
+async function rawPage(title, file, blob, svg, n) {   // megosztható csomag: egy weblap, benne az alaprajz és a teljes ZIP
+  const b64 = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(f.error); f.readAsDataURL(blob); });
+  return new Blob([`<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>body{font:17px/1.5 system-ui,sans-serif;max-width:720px;margin:0 auto;padding:20px;background:#fff;color:#13231c}svg{width:100%;height:auto}a{display:inline-block;background:#d94403;color:#fff;padding:14px 20px;border-radius:12px;text-decoration:none;font-weight:700}</style><h1>${esc(title)}</h1><p>${n} nyers kép és a bejelölt méretek, a Körkép appból.</p><p><a id="a" download="${esc(file)}">ZIP mentése</a></p>${svg||''}<script type="text/plain" id="korkep-zip">${b64}<\/script><script>const s=atob(document.getElementById('korkep-zip').textContent),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);document.getElementById('a').href=URL.createObjectURL(new Blob([u],{type:'application/zip'}));<\/script></html>`], { type: 'text/html' });
 }
 function dl(f) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast('A Letöltések mappába kerül.'); }
 const crcT = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n&1 ? 0xedb88320^(n>>>1) : n>>>1; return n>>>0; });
@@ -166,21 +171,62 @@ function marking(v, p, rt, panel) {       // a célkeresztet húzod a pontra: í
   const tape = () => panel(`<p>${a ? 'Húzd a célkeresztet a <b>végpontra</b>.' : 'Húzd a célkeresztet a <b>kezdőpontra</b>.'} Falon, padlón és mennyezeten mér, bútoron nem.</p>${a ? '<h2 id="mlen">≈</h2>' : ''}<div class="row"><button class="btn" id="mc" style="flex:1">Bezárás</button><button class="btn main" id="mo" style="flex:1.4">${a ? 'Új mérés' : 'Innen mérek'}</button></div>`, e => { e.querySelector('#mc').onclick = done; e.querySelector('#mo').onclick = () => { if (a) a = null; else { const h = here(), c = calc(p); a = c && Plan.point3(c.r, c.s.X, h.yaw, h.pitch); if (!a) toast('Ebbe az irányba nem találok falat.'); } tape(); }; });
   ({ corners, door: open, window: open, tape })[rt.act]();
 }
+const SWING = [['', 'Merre nyílik? (bentről nézve)'], ['il', 'Ebbe a szobába nyílik, pánt balra'], ['ir', 'Ebbe a szobába nyílik, pánt jobbra'], ['ol', 'Kifelé nyílik, pánt balra'], ['or', 'Kifelé nyílik, pánt jobbra'], ['x', 'Nincs ajtólap, csak átjáró']], FLIP = { il: 'or', ir: 'ol', ol: 'ir', or: 'il', x: 'x', '': '' };
+async function mirror(tid, pid, o) {       // a közös ajtó a másik szobából nézve tükörképben ugyanaz
+  const t = await DB.get('tours', tid); for (const l of (t && t.house && t.house.links)||[]) for (const [a, b] of [[l.a, l.b], [l.b, l.a]]) if (a.p === pid && a.o === o.id) { const q = await DB.get('points', b.p), d = q && q.room && (q.room.open||[]).find(x => x.id === b.o); if (d) { d.swing = FLIP[o.swing||'']; await DB.put('points', q); } }
+}
+async function saveSvg(x, name) {
+  const [w, h] = x.match(/viewBox="0 0 ([\d.]+) ([\d.]+)/).slice(1).map(Number), im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(x.replace('<svg ', `<svg width="${w}" height="${h}" `)); await im.decode();
+  const cv = document.createElement('canvas'), z = 2800/Math.max(w, h); cv.width = w*z; cv.height = h*z; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); save(await new Promise(q => cv.toBlob(q, 'image/png')), name);
+}
 async function drawPlan(rt) {
   const p = await DB.get('points', rt.p), c = p && calc(p); if (!c) return go({ s: 'tour', t: rt.t }, true); show('plan'); $('#plname').textContent = p.name; const act = a => go({ s: 'view', t: rt.t, p: p.id, act: a, back: 1 });
   const L = i => String.fromCharCode(65+i), note = (s, i) => s.warn[i] ? `A többi adat szerint kb. ${Math.round(s.tape[i]+s.warn[i])} cm lenne. Mérd meg újra, vagy igazítsd meg a sarkot.` : '';
   const paint = () => { const k = calc(p); $('#pls').innerHTML = Plan.svg(k.r, k.s, { letters: 1 }); k.s.tape.forEach((_, i) => { const e = $('#w'+i); if (e) { e.textContent = note(k.s, i); e.hidden = !e.textContent; } });
+    { const e = $('#plf'), f = k.s.camFit, d = Math.round(Math.abs(1/(1+k.s.scale)-1)*100); e.hidden = !(f > 60 && f < 230); if (!e.hidden) e.textContent = `A fotó minden falat kb. ${d}%-kal ${k.s.scale < 0 ? 'nagyobbnak' : 'kisebbnek'} mutat, mert a telefon dőlésérzékelője vagy a beírt kameramagasság (${cm(k.r.cam)}) kicsit téved. Ez a rajzot nem rontja el: az app a szalagos méretekhez igazítja a fotót is.`; }
     for (const q of k.s.open) { const e = $('#o'+q.id), d = q.tape-q.photo; if (e) e.hidden = !(q.tape && !k.s.warn.some(Boolean) && Math.abs(d) > Math.max(q.type === 'door' ? 13 : 8, q.photo*.05)); } return k; };
   $('#plw').innerHTML = c.s.photo.map((d, i) => `<label class="wl"><b>${L(i)}</b><span>a fotó szerint ${cm(d)}</span><input type="text" inputmode="decimal" data-k="${c.keys[i]}" value="${c.r.tape[i]||''}" placeholder="szalag" autocomplete="off" aria-label="${L(i)} fal szalaggal mért hossza centiméterben"><i>cm</i></label><p class="wn" id="w${i}" hidden></p>`).join('');
   $('#plw').querySelectorAll('input').forEach(e => e.onchange = async () => { const x = parseFloat(e.value.replace(',', '.')); (p.room.tapes ??= {})[e.dataset.k] = x > 5 && x < 10000 ? x : 0; if (!(x > 5)) e.value = ''; await DB.put('points', p); paint(); });
-  const k = calc(p), ops = p.room.open||[]; $('#plo').innerHTML = !ops.length ? '' : '<h2>Ajtók, ablakok</h2><p class="meta">Ajtónál az átjáró szélességét írd be, a tokon belül: a 70-es ajtónál ez 70.</p>'+ops.map(o => { const q = k.s.open.find(z => z.id === o.id), n = o.type === 'door' ? 'Ajtó' : 'Ablak'; return `<div class="wl op"><span>${n}${q ? `, ${L(q.wall)} fal<br><small>a fotó szerint ${cm(q.photo)}</small>` : ''}</span><input type="text" inputmode="decimal" data-o="${o.id}" value="${o.w||''}" placeholder="szalag" autocomplete="off" aria-label="${n} mért szélessége centiméterben"><i>cm</i><button class="ib" data-o="${o.id}" aria-label="${n} törlése"><svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button></div><p class="wn" id="o${o.id}" style="padding-left:0" hidden>Ez messze van attól, amit a fotó mutat. Nem írtad el?</p>`; }).join('');
+  const k = calc(p), ops = p.room.open||[]; $('#plo').innerHTML = !ops.length ? '' : '<h2>Ajtók, ablakok</h2><p class="meta">Ajtónál az átjáró szélességét írd be, a tokon belül: a 70-es ajtónál ez 70.</p>'+ops.map(o => { const q = k.s.open.find(z => z.id === o.id), n = o.type === 'door' ? 'Ajtó' : 'Ablak'; return `<div class="wl op"><span>${n}${q ? `, ${L(q.wall)} fal<br><small>a fotó szerint ${cm(q.photo)}</small>` : ''}</span><input type="text" inputmode="decimal" data-o="${o.id}" value="${o.w||''}" placeholder="szalag" autocomplete="off" aria-label="${n} mért szélessége centiméterben"><i>cm</i><button class="ib" data-o="${o.id}" aria-label="${n} törlése"><svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button></div><p class="wn" id="o${o.id}" style="padding-left:0" hidden>Ez messze van attól, amit a fotó mutat. Nem írtad el?</p>${o.type === 'door' ? `<select class="sw" data-s="${o.id}" aria-label="Merre nyílik az ajtó">${SWING.map(([v, x]) => `<option value="${v}" ${v === (o.swing||'') ? 'selected' : ''}>${x}</option>`).join('')}</select>` : ''}`; }).join('');
+  $('#plo').querySelectorAll('select').forEach(e => e.onchange = async () => { const o = p.room.open.find(o => o.id === e.dataset.s); o.swing = e.value; await DB.put('points', p); await mirror(rt.t, p.id, o); paint(); });
   $('#plo').querySelectorAll('button').forEach(b => b.onclick = async () => { p.room.open = p.room.open.filter(o => o.id !== b.dataset.o); await DB.put('points', p); drawPlan(rt); });
   $('#plo').querySelectorAll('input').forEach(e => e.onchange = async () => { const x = parseFloat(e.value.replace(',', '.')), o = p.room.open.find(o => o.id === e.dataset.o); o.w = x > 5 && x < 2000 ? x : 0; if (!o.w) e.value = ''; await DB.put('points', p); paint(); }); paint();
   const bx = (p.room.box||[]).filter(b => c.keys.includes(b.key)); $('#plk').innerHTML = !bx.length ? '' : '<h2>Kiálló részek</h2>'+bx.map(b => `<div class="wl op bx"><span>${b.type === 'chimney' ? 'Kémény' : 'Kiálló rész'}, ${L(c.keys.indexOf(b.key))} fal<br><small>${Math.round(b.w)} × ${Math.round(b.d)} cm, a bal saroktól ${cm(b.left)}</small></span><button class="btn" data-e="${b.id}">Javítás</button><button class="ib" data-b="${b.id}" aria-label="Kiálló rész törlése"><svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button></div>`).join('');
   $('#plk').querySelectorAll('[data-b]').forEach(e => e.onclick = async () => { p.room.box = p.room.box.filter(b => b.id !== e.dataset.b); await DB.put('points', p); drawPlan(rt); }); $('#plk').querySelectorAll('[data-e]').forEach(e => e.onclick = async () => { if (await bulge(p, p.room.box.find(b => b.id === e.dataset.e))) drawPlan(rt); });
   $('#plj').onclick = async () => { if (await bulge(p)) drawPlan(rt); };
   $('#pla').onclick = () => act('door'); $('#plb').onclick = () => act('window'); $('#plc').onclick = () => act('corners'); $('#plt').onclick = () => act('tape'); $('#plh').onclick = async () => { if (await heights(p)) drawPlan(rt); };
-  $('#plx').onclick = async () => { const k = calc(p), x = Plan.svg(k.r, k.s), [w, h] = x.match(/viewBox="0 0 ([\d.]+) ([\d.]+)/).slice(1).map(Number), im = new Image(); im.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(x.replace('<svg ', `<svg width="${w}" height="${h}" `)); await im.decode(); const cv = document.createElement('canvas'), z = 2400/Math.max(w, h); cv.width = w*z; cv.height = h*z; cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); save(await new Promise(q => cv.toBlob(q, 'image/png')), `${fname(p.name)} alaprajz.png`); };
+  $('#plx').onclick = () => { const k = calc(p); saveSvg(Plan.svg(k.r, k.s), `${fname(p.name)} alaprajz.png`); };
+}
+
+/* ---------- a ház: szobák összekötése a közös ajtóknál ---------- */
+async function houseData(tid) {
+  const t = await DB.get('tours', tid); if (!t) return null; const ps = await pointsOf(tid), rooms = ps.map(p => ({ p, c: calc(p) })).filter(x => x.c).map(({ p, c }) => ({ id: p.id, name: p.name, s: c.s, p })); t.house ??= {}; t.house.links ??= [];
+  const doors = rooms.flatMap(r => r.s.open.filter(o => o.type === 'door').map(o => ({ key: r.id+'|'+o.id, p: r.id, o: o.id, w: Math.round(o.w), r, name: `${r.name}: ${Math.round(o.w)} cm-es ajtó, ${String.fromCharCode(65+o.wall)} fal` })));
+  return { t, ps, rooms, doors, h: Plan.house(rooms, t.house.links, t.house.root) };
+}
+async function joinRooms(d, l, err) {
+  const used = new Set(d.h.good.filter(x => !l || x.id !== l.id).flatMap(x => [x.a.p+'|'+x.a.o, x.b.p+'|'+x.b.o])), free = d.doors.filter(x => !used.has(x.key)); let a = l && l.a && l.a.p+'|'+l.a.o, b = l && l.b && l.b.p+'|'+l.b.o;
+  if (!a) { const m = free.flatMap(x => free.filter(y => y.p !== x.p && d.rooms.findIndex(r => r.id === x.p) < d.rooms.findIndex(r => r.id === y.p)).map(y => [x, y, Math.abs(x.w-y.w)+(d.h.pose.has(x.p) || d.h.pose.has(y.p) ? 0 : 1)])).sort((x, y) => x[2]-y[2])[0]; if (m) { a = m[0].key; b = m[1].key; } }
+  const sel = (n, v) => `<select name="${n}">${free.map(x => `<option value="${x.key}" ${x.key === v ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+  const q = await ask('Két szoba összekötése', `${err ? `<p class="wn" style="padding:0">${err}</p>` : ''}<p>Ugyanaz az ajtó mindkét szobában szerepel. Válaszd ki, melyik kettő az.</p><label>Az egyik szobából nézve${sel('a', a)}</label><label>A másik szobából nézve${sel('b', b)}</label><label>A fal vastagsága az ajtónál (cm)<input type="text" inputmode="decimal" name="th" value="${l && l.th || ''}" placeholder="például 18" autocomplete="off"></label>`, [['ok', 'Összekötés', 'main'], ['', 'Mégse']]); if (q.v !== 'ok') return false;
+  const cut = k => { const [p, o] = String(q.f.get(k)).split('|'); return { p, o }; }, n = { id: l && l.id || uid(), a: cut('a'), b: cut('b'), th: parseFloat(String(q.f.get('th')).replace(',', '.')) };
+  if (n.a.p === n.b.p) return joinRooms(d, n, 'Két különböző szoba ajtaját válaszd.'); if (!(n.th >= 3 && n.th <= 150)) return joinRooms(d, { ...n, th: '' }, 'Írd be centiméterben, milyen vastag a fal az ajtónál.');
+  d.t.house.links = [...d.t.house.links.filter(x => x.id !== n.id), n]; await DB.put('tours', d.t);
+  for (const [x, y] of [[n.a, n.b], [n.b, n.a]]) { const A = await DB.get('points', x.p), o = A.room.open.find(o => o.id === x.o), B = await DB.get('points', y.p), z = B.room.open.find(o => o.id === y.o); if (o.swing && !z.swing) { await mirror(d.t.id, x.p, o); break; } }
+  return true;
+}
+async function drawHouse(rt) {
+  const d = await houseData(rt.t); if (!d || !d.rooms.length) return go({ s: 'tour', t: rt.t }, true); show('house'); const { t, h, rooms } = d, H = t.house, nm = id => esc((rooms.find(r => r.id === id)||{}).name||''), draw = () => Plan.houseSvg(rooms, h, { rot: H.rot||0, ext: H.ext||18 });
+  $('#hsname').textContent = t.name; $('#hsv').innerHTML = draw(); $('#hsv').onclick = () => $('#hsv').classList.toggle('big');
+  const msg = [...h.over.map(o => `${nm(o.a)} és ${nm(o.b)} ${o.area.toFixed(1).replace('.', ',')} m²-en egymásra csúszott. Nézd meg, a jó ajtókat kötötted-e össze.`), ...h.loops.filter(l => l.gap > 12 || Math.abs(l.ang) > 2.5).map(l => `${nm(l.l.a.p)} és ${nm(l.l.b.p)} közt két úton ${Math.round(l.gap)} cm az eltérés. Valamelyik fal vagy falvastagság nem pontos.`)];
+  $('#hsm').innerHTML = msg.map(m => `<p class="wn" style="padding:0 0 6px">${m}</p>`).join('');
+  const out = rooms.filter(r => h.left.includes(r.id)), no = d.ps.filter(p => p.pano && !rooms.some(r => r.id === p.id));
+  $('#hsl').innerHTML = `<h2>Közös ajtók</h2>${h.good.length ? h.good.map(l => `<div class="wl op bx"><span>${nm(l.a.p)} és ${nm(l.b.p)}<br><small>${Math.round(l.th*10)/10} cm vastag fal</small></span><button class="btn" data-e="${l.id}">Javítás</button><button class="ib" data-d="${l.id}" aria-label="Összekötés törlése"><svg class="i" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button></div>`).join('') : '<p class="meta">Még nincs összekötve két szoba. Koppints a „Két szoba összekötése” gombra.</p>'}${out.length ? `<p class="meta" style="margin-top:10px">Még nincs a helyén: ${out.map(r => nm(r.id)).join(', ')}.</p>` : ''}${no.length ? `<p class="meta" style="margin-top:6px">Még nincs alaprajza: ${no.map(p => esc(p.name)).join(', ')}.</p>` : ''}`;
+  $('#hsl').querySelectorAll('[data-e]').forEach(e => e.onclick = async () => { if (await joinRooms(d, H.links.find(l => l.id === e.dataset.e))) drawHouse(rt); }); $('#hsl').querySelectorAll('[data-d]').forEach(e => e.onclick = async () => { H.links = H.links.filter(l => l.id !== e.dataset.d); await DB.put('tours', t); drawHouse(rt); });
+  $('#hsn').onclick = async () => { const left = d.doors.filter(x => !h.good.some(l => [l.a.p+'|'+l.a.o, l.b.p+'|'+l.b.o].includes(x.key))); if (new Set(left.map(x => x.p)).size < 2) return ask('Ehhez két szoba kell', '<p>Mindkét szobának legyen kész alaprajza, és mindkettőben legyen bejelölve a közös ajtó.</p>', [['', 'Értem', 'main']]); if (await joinRooms(d)) drawHouse(rt); };
+  $('#hsr').onclick = async () => { H.rot = ((H.rot||0)+90)%360; await DB.put('tours', t); $('#hsv').innerHTML = draw(); };
+  $('#hse').onclick = async () => { const q = await ask('Külső falak vastagsága', `<label>Vastagság (cm)<input type="text" inputmode="decimal" name="e" value="${H.ext||''}" placeholder="például 45" autocomplete="off"></label><p class="meta">Ennyivel rajzolja körbe az app a házat. A szobák méretét nem változtatja. Ablaknál vagy a bejárati ajtónál tudod lemérni.</p>`, [['ok', 'Mentés', 'main'], ['', 'Mégse']]); const v = parseFloat(String(q.f.get('e')).replace(',', '.')); if (q.v === 'ok' && v >= 5 && v <= 150) { H.ext = v; await DB.put('tours', t); $('#hsv').innerHTML = draw(); } };
+  $('#hsx').onclick = () => saveSvg(draw(), `${fname(t.name)} alaprajz.png`);
 }
 
 /* ---------- mozgásérzékelő ---------- */
@@ -404,5 +450,5 @@ async function nextPoint(t, a) {
 
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 window.__k = { S, get C() { return C; }, get v() { return viewer; }, DB, rows, process };
-{ const r = history.state && ['tour', 'view', 'plan'].includes(history.state.s) ? { ...history.state, fresh: 0, act: '' } : { s: 'home' }; history.replaceState(r, ''); render(r); }
+{ const r = history.state && ['tour', 'view', 'plan', 'house'].includes(history.state.s) ? { ...history.state, fresh: 0, act: '' } : { s: 'home' }; history.replaceState(r, ''); render(r); }
 })();
